@@ -1,0 +1,2207 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>BTC/USDT Bybit — График и сигналы (Telegram Mini App)</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    :root {
+      --bg: #080f1d;
+      --surface: #0f172a;
+      --surface-2: #152038;
+      --border: #1e2d4a;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --bull: #22c55e;
+      --bear: #ef4444;
+      --accent: #38bdf8;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+    .tnum { font-variant-numeric: tabular-nums; }
+    .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-thin::-webkit-scrollbar-track { background: transparent; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #263554; border-radius: 999px; }
+    .btn-chip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      transition: all 0.14s ease;
+    }
+    .btn-chip:hover { color: var(--text); border-color: #334b78; }
+    .btn-chip.active {
+      background: rgba(56, 189, 248, 0.15);
+      border-color: var(--accent);
+      color: #e0f2fe;
+    }
+    .btn-tool.active {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: var(--warn);
+      color: #fef3c7;
+    }
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+    .live-dot { animation: pulseDot 1.6s infinite ease-in-out; }
+    canvas { touch-action: none; display: block; width: 100%; height: 100%; }
+  </style>
+</head>
+<body class="flex flex-col h-[100dvh] overflow-hidden">
+  <!-- TOP HEADER -->
+  <header class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#1e2d4a] bg-[#0c1426] shrink-0">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
+        <span class="text-amber-400 font-bold text-sm">₿</span>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 class="text-sm font-bold tracking-tight text-white truncate">BTCUSDT</h1>
+          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">BYBIT</span>
+          <span id="liveBadge" class="inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
+            <span id="liveText">Подключение…</span>
+          </span>
+        </div>
+        <div class="flex items-center gap-2 text-xs tnum">
+          <span id="headerPrice" class="font-bold text-white text-sm">—</span>
+          <span id="headerChange" class="text-[11px] font-semibold text-slate-400">—</span>
+          <span id="headerVol" class="hidden sm:inline text-[11px] text-slate-500">Объём 24ч: —</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button id="refreshBtn" type="button" class="btn-chip px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1" title="Обновить данные">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        <span class="hidden sm:inline">Обновить</span>
+      </button>
+      <!-- Mobile Panel Switch (hidden; bottom nav used on smartphones) -->
+      <div class="hidden">
+        <button id="tabChartBtn" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-500/20 text-sky-300">График</button>
+        <button id="tabSignalsBtn" type="button" class="px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 inline-flex items-center gap-1">
+          <span>Сигналы</span>
+          <span id="mobileSigBadge" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+    <!-- LEFT: CHART + TA TOOLS -->
+    <section id="chartPane" class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#080f1d]">
+      <!-- TOOLBAR: TIMEFRAMES + INDICATORS + DRAWING -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[#1e2d4a] bg-[#0f172a] shrink-0">
+        <!-- Timeframes -->
+        <div class="flex items-center gap-1 overflow-x-auto scroll-thin" id="tfGroup">
+          <button data-tf="1m" type="button" class="btn-chip px-2 py-1 rounded text-xs font-semibold">1m</button>
+          <button data-tf="5m" type="button" class="btn-chip px-2 py-1 rounded text-xs font-semibold">5m</button>
+          <button data-tf="15m" type="button" class="btn-chip active px-2 py-1 rounded text-xs font-semibold">15m ⚡</button>
+          <button data-tf="30m" type="button" class="btn-chip px-2 py-1 rounded text-xs font-semibold">30m ⚡</button>
+          <button data-tf="1h" type="button" class="btn-chip px-2 py-1 rounded text-xs font-semibold">1h</button>
+          <button data-tf="4h" type="button" class="btn-chip px-2 py-1 rounded text-xs font-semibold">4h</button>
+        </div>
+
+        <!-- Indicator Toggles -->
+        <div class="flex items-center gap-1 overflow-x-auto scroll-thin" id="indGroup">
+          <button data-ind="ema" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium">EMA 9/21/50</button>
+          <button data-ind="bb" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium">Bollinger</button>
+          <button data-ind="sr" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium">Уровни П/С</button>
+          <button data-ind="magic" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium" title="PDH / PDL / PDC предыдущего дня (Bybit)">✦ Магические</button>
+          <button data-ind="plan" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium">SL / TP</button>
+          <button data-ind="vol" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium">Объём</button>
+          <button data-ind="rsi" type="button" class="btn-chip active px-2 py-1 rounded text-[11px] font-medium">RSI</button>
+          <button data-ind="macd" type="button" class="btn-chip px-2 py-1 rounded text-[11px] font-medium">MACD</button>
+        </div>
+      </div>
+
+      <!-- DRAWING TOOLS BAR -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-b border-[#1e2d4a] bg-[#0b1325] shrink-0">
+        <div class="flex items-center gap-1 overflow-x-auto scroll-thin" id="toolGroup">
+          <button data-tool="cursor" type="button" class="btn-chip btn-tool active px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20"/></svg>
+            Курсор
+          </button>
+          <button data-tool="trend" type="button" class="btn-chip btn-tool px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="20" x2="20" y2="4"/><circle cx="4" cy="20" r="2"/><circle cx="20" cy="4" r="2"/></svg>
+            Линия тренда
+          </button>
+          <button data-tool="hline" type="button" class="btn-chip btn-tool px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/></svg>
+            Уровень
+          </button>
+          <button data-tool="ruler" type="button" class="btn-chip btn-tool px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="7" width="18" height="10" rx="1"/><path d="M7 7v4M11 7v3M15 7v4M19 7v3"/></svg>
+            Линейка %
+          </button>
+          <button data-tool="fib" type="button" class="btn-chip btn-tool px-2 py-1 rounded text-[11px] font-medium inline-flex items-center gap-1">
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="5" x2="21" y2="5"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="3" y1="19" x2="21" y2="19"/></svg>
+            Фибоначчи
+          </button>
+          <button id="deleteSelectedBtn" type="button" class="hidden btn-chip px-2 py-1 rounded text-[11px] font-semibold text-amber-200 border-amber-500/50 bg-amber-500/15">
+            Удалить линию
+          </button>
+          <button id="clearDrawingsBtn" type="button" class="btn-chip px-2 py-1 rounded text-[11px] font-medium text-rose-300 hover:border-rose-500/60">
+            Очистить
+          </button>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="zoomOutBtn" type="button" class="btn-chip w-6 h-6 rounded text-xs font-bold flex items-center justify-center" title="Отдалить">−</button>
+          <button id="zoomInBtn" type="button" class="btn-chip w-6 h-6 rounded text-xs font-bold flex items-center justify-center" title="Приблизить">+</button>
+          <button id="resetViewBtn" type="button" class="btn-chip px-2 h-6 rounded text-[10px] font-semibold" title="Сбросить масштаб">Авто</button>
+        </div>
+      </div>
+
+      <!-- OHLC INFO STRIP -->
+      <div id="ohlcStrip" class="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1 text-[11px] tnum bg-[#091122] border-b border-[#16233d] text-slate-400 shrink-0">
+        <span>O: <b class="text-slate-200">—</b></span>
+        <span>H: <b class="text-slate-200">—</b></span>
+        <span>L: <b class="text-slate-200">—</b></span>
+        <span>C: <b class="text-slate-200">—</b></span>
+        <span>Vol: <b class="text-slate-200">—</b></span>
+        <span id="drawHint" class="ml-auto text-amber-300 hidden"></span>
+      </div>
+
+      <!-- CANVAS WRAPPER -->
+      <div id="canvasWrap" class="relative flex-1 min-h-[240px] w-full overflow-hidden">
+        <canvas id="chartCanvas"></canvas>
+        <!-- Error Banner -->
+        <div id="errorBanner" class="hidden absolute top-3 left-3 right-3 sm:right-auto sm:max-w-md z-20 bg-rose-950/90 border border-rose-500/50 rounded-xl p-3 text-xs text-rose-100 shadow-xl backdrop-blur">
+          <div class="font-semibold mb-1">Не удалось загрузить свечи Bybit</div>
+          <div id="errorText" class="text-rose-200/90 mb-2">Проверьте интернет-соединение или попробуйте ещё раз.</div>
+          <button id="retryBtn" type="button" class="px-2.5 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/45 border border-rose-400/50 text-xs font-semibold">Повторить</button>
+        </div>
+        <!-- Loading Overlay -->
+        <div id="loadingOverlay" class="absolute inset-0 z-10 flex items-center justify-center bg-[#080f1d]/85 backdrop-blur-sm">
+          <div class="text-center">
+            <div class="w-8 h-8 border-2 border-sky-400 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+            <div class="text-xs text-slate-300">Загружаю свечи BTCUSDT с Bybit…</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: SEPARATE SIGNALS WINDOW -->
+    <aside id="signalsPane" class="hidden lg:flex w-full lg:w-[360px] xl:w-[390px] flex-col border-t lg:border-t-0 lg:border-l border-[#1e2d4a] bg-[#0c1426] min-h-0 shrink-0">
+      <div class="flex items-center justify-between px-3.5 py-2.5 border-b border-[#1e2d4a] shrink-0">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <div class="flex items-center gap-1"><button id="deskTabSignals" type="button" class="px-2 py-1 rounded-md text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40">⚡ Сигналы</button><button id="deskTabTrades" type="button" class="px-2 py-1 rounded-md text-[11px] font-bold text-slate-400 border border-transparent hover:text-slate-200">💼 Сделки <span id="deskTradesBadge" class="hidden ml-0.5 px-1 rounded bg-amber-500/25 text-amber-300 text-[9px]">0</span></button></div>
+        </div>
+        <span id="sigUpdatedAt" class="text-[10px] tnum text-slate-500">—</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto scroll-thin p-3 space-y-3">
+        <!-- DUAL 15m + 30m COMPARE -->
+        <div class="grid grid-cols-2 gap-2" id="dualCards">
+          <button data-select-tf="15m" type="button" class="text-left p-2.5 rounded-xl border border-[#1e2d4a] bg-[#111c33] hover:border-sky-500/60 transition">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-bold text-slate-300">15m ⚡</span>
+              <span id="mini15Dir" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">—</span>
+            </div>
+            <div class="flex items-baseline justify-between tnum">
+              <span id="mini15Conf" class="text-base font-bold text-white">—%</span>
+              <span id="mini15Score" class="text-[11px] text-slate-400">—</span>
+            </div>
+          </button>
+
+          <button data-select-tf="30m" type="button" class="text-left p-2.5 rounded-xl border border-[#1e2d4a] bg-[#111c33] hover:border-sky-500/60 transition">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-[11px] font-bold text-slate-300">30m ⚡</span>
+              <span id="mini30Dir" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">—</span>
+            </div>
+            <div class="flex items-baseline justify-between tnum">
+              <span id="mini30Conf" class="text-base font-bold text-white">—%</span>
+              <span id="mini30Score" class="text-[11px] text-slate-400">—</span>
+            </div>
+          </button>
+        </div>
+
+        <!-- ALIGNMENT BANNER -->
+        <div id="alignBanner" class="px-3 py-2 rounded-xl border border-[#1e2d4a] bg-[#111c33] text-xs text-slate-300">
+          Сравниваю импульсы на 15m и 30m…
+        </div>
+
+        <!-- ACTIVE SIGNAL DETAILS -->
+        <div id="activeSignalCard" class="rounded-xl border border-[#1e2d4a] bg-[#101a30] p-3 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div id="sigTitle" class="text-sm font-extrabold text-white">Ожидание данных…</div>
+              <div id="sigSubtitle" class="text-[11px] text-slate-400 mt-0.5">Таймфрейм: 15m</div>
+            </div>
+            <div class="text-right tnum">
+              <div id="sigConfBig" class="text-lg font-extrabold text-slate-200">—%</div>
+              <div id="sigScoreBig" class="text-[10px] text-slate-400">балл —</div>
+            </div>
+          </div>
+
+          <!-- Progress bar -->
+          <div class="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+            <div id="sigBar" class="h-full bg-slate-500 transition-all duration-300" style="width: 50%"></div>
+          </div>
+
+          <!-- Trade Plan -->
+          <div id="tradePlanBox" class="rounded-lg border border-[#1e2d4a] bg-[#0b1325] p-2.5 space-y-1.5 tnum text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-slate-300">План быстрой сделки</span>
+              <span id="planHorizon" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">—</span>
+            </div>
+            <div class="flex justify-between"><span class="text-slate-400">Вход:</span><span id="planEntry" class="font-semibold text-white">—</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Стоп-лосс:</span><span id="planSL" class="font-semibold text-rose-400">—</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Тейк 1:</span><span id="planTP1" class="font-semibold text-emerald-400">—</span></div>
+            <div class="flex justify-between"><span class="text-slate-400">Тейк 2:</span><span id="planTP2" class="font-semibold text-emerald-300">—</span></div>
+          </div>
+
+          <button id="togglePlanChartBtn" type="button" class="w-full py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition">
+            Показать уровни SL / TP на графике
+          </button>
+
+          <!-- Reasons -->
+          <div class="space-y-2 text-xs">
+            <div>
+              <div class="font-semibold text-emerald-300 mb-1" id="reasonsForTitle">Аргументы:</div>
+              <ul id="reasonsForList" class="space-y-1 text-slate-300 list-disc list-inside text-[11px] leading-relaxed">
+                <li>Загружаю индикаторы…</li>
+              </ul>
+            </div>
+            <div id="reasonsAgainstWrap" class="hidden">
+              <div class="font-semibold text-rose-300 mb-1">Контраргументы / риски:</div>
+              <ul id="reasonsAgainstList" class="space-y-1 text-slate-300 list-disc list-inside text-[11px] leading-relaxed"></ul>
+            </div>
+          </div>
+
+          <!-- Indicators snapshot -->
+          <div id="metricsGrid" class="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#1e2d4a] text-center tnum">
+            <div class="p-1.5 rounded bg-[#0b1325]"><div class="text-[10px] text-slate-500">RSI(14)</div><div id="mRsi" class="text-xs font-bold text-white">—</div></div>
+            <div class="p-1.5 rounded bg-[#0b1325]"><div class="text-[10px] text-slate-500">ATR%</div><div id="mAtr" class="text-xs font-bold text-white">—</div></div>
+            <div class="p-1.5 rounded bg-[#0b1325]"><div class="text-[10px] text-slate-500">Объём</div><div id="mVol" class="text-xs font-bold text-white">—</div></div>
+          </div>
+        </div>
+
+
+
+        <!-- MULTI-USER BYBIT API KEY CONNECTION -->
+        <div id="bybitApiSection" class="rounded-xl border border-sky-500/35 bg-[#101a30] p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-sky-300">🔑 Мой аккаунт Bybit</span>
+            <span id="bybitConnBadge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">Не подключён</span>
+          </div>
+          <p class="text-[10px] text-slate-400 leading-relaxed">
+            Ключ <b>только Read-Only</b> хранится локально на вашем смартфоне и не передаётся на сторонние серверы.
+            Также можно привязать в боте: <code class="text-sky-300">/connect KEY SECRET</code>
+          </p>
+          <form id="apiKeyForm" class="space-y-2 text-xs">
+            <input id="apiKeyInput" type="text" autocomplete="off" placeholder="Bybit API Key (Read-Only)" class="w-full bg-[#0b1325] border border-[#1e2d4a] rounded-lg px-2.5 py-2 text-white placeholder-slate-500 focus:border-sky-500 outline-none" />
+            <input id="apiSecretInput" type="password" autocomplete="off" placeholder="Bybit API Secret" class="w-full bg-[#0b1325] border border-[#1e2d4a] rounded-lg px-2.5 py-2 text-white placeholder-slate-500 focus:border-sky-500 outline-none" />
+            <label class="flex items-center gap-2 text-[11px] text-slate-300 select-none">
+              <input id="apiTestnetCheck" type="checkbox" class="rounded border-slate-600 bg-slate-900" />
+              <span>Использовать Bybit Testnet</span>
+            </label>
+            <div class="flex gap-2">
+              <button type="submit" class="flex-1 py-2 rounded-lg bg-sky-500/25 hover:bg-sky-500/35 border border-sky-400/50 text-sky-100 font-bold text-xs">Подключить</button>
+              <button id="apiDisconnectBtn" type="button" class="hidden px-3 py-2 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-semibold text-xs">Отключить</button>
+            </div>
+          </form>
+          <div id="apiStatusMsg" class="hidden text-[11px] rounded-lg p-2 border border-[#1e2d4a] bg-[#0b1325] text-slate-300"></div>
+          <div id="livePositionsList" class="space-y-2"></div>
+        </div>
+
+        <!-- MY OPEN POSITION TRACKER -->
+        <div class="rounded-xl border border-amber-500/35 bg-[#101a30] p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">💼 Моя сделка BTC</span>
+            <button id="togglePosFormBtn" type="button" class="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/35">Изменить</button>
+          </div>
+          <form id="posForm" class="hidden space-y-2 text-[11px]">
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="posSide" class="bg-[#0b1325] border border-[#1e2d4a] rounded px-2 py-1 text-white">
+                <option value="LONG">LONG ▲</option>
+                <option value="SHORT">SHORT ▼</option>
+              </select>
+              <input id="posLev" type="number" step="1" min="1" max="125" value="10" placeholder="Плечо ×" class="bg-[#0b1325] border border-[#1e2d4a] rounded px-2 py-1 text-white" />
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <input id="posEntry" type="number" step="0.1" placeholder="Цена входа ($)" class="bg-[#0b1325] border border-[#1e2d4a] rounded px-2 py-1 text-white" />
+              <input id="posSize" type="number" step="0.001" placeholder="Объём (BTC)" class="bg-[#0b1325] border border-[#1e2d4a] rounded px-2 py-1 text-white" />
+            </div>
+            <div class="flex gap-1.5">
+              <button type="submit" class="flex-1 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold">Сохранить</button>
+              <button id="clearPosBtn" type="button" class="px-2.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-semibold">Сброс</button>
+            </div>
+            <div class="text-[10px] text-slate-500">Ключи API в браузер не вводятся (хранятся только локально в .env бота).</div>
+          </form>
+          <div id="posSummary" class="text-[11px] text-slate-400">
+            Укажите вход и объём, чтобы видеть живой PnL и сигналы (докупить, фиксация, безубыток, разворот) прямо на графике.
+          </div>
+          <div id="posAdviceBox" class="hidden rounded-lg border border-[#1e2d4a] bg-[#0b1325] p-2 text-[11px] space-y-1">
+            <div id="posAdviceTitle" class="font-bold text-white">—</div>
+            <div id="posAdviceText" class="text-slate-300 leading-relaxed">—</div>
+          </div>
+        </div>
+
+        <!-- SIGNAL LOG -->
+        <div class="rounded-xl border border-[#1e2d4a] bg-[#101a30] p-3">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Журнал сигналов</span>
+            <span class="text-[10px] text-slate-500">эта сессия</span>
+          </div>
+          <div id="signalLog" class="space-y-1.5 text-[11px] text-slate-400">
+            <div>Сигналы будут появляться по мере обновления рынка.</div>
+          </div>
+        </div>
+
+        <p class="text-[10px] text-slate-500 leading-relaxed px-1">
+          Данные: публичный API Bybit (BTCUSDT Spot). Обновление каждые 3 сек. Аналитические сигналы не являются финансовой рекомендацией — соблюдайте риск-менеджмент.
+        </p>
+      </div>
+    </aside>
+  </main>
+
+
+  <!-- MOBILE BOTTOM NAVIGATION BAR -->
+  <nav class="lg:hidden grid grid-cols-3 border-t border-[#1e2d4a] bg-[#0c1426] shrink-0" style="padding-bottom: env(safe-area-inset-bottom);">
+    <button id="navChart" type="button" class="flex flex-col items-center justify-center py-2 text-[11px] font-bold text-sky-300">
+      <span class="text-base leading-none mb-0.5">📈</span>
+      <span>График</span>
+    </button>
+    <button id="navSignals" type="button" class="relative flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-slate-400">
+      <span class="text-base leading-none mb-0.5">⚡</span>
+      <span>Сигналы</span>
+      <span id="navSigDot" class="absolute top-1.5 right-6 w-2 h-2 rounded-full bg-slate-500"></span>
+    </button>
+    <button id="navTrades" type="button" class="relative flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-slate-400">
+      <span class="text-base leading-none mb-0.5">💼</span>
+      <span>Сделки</span>
+      <span id="navTradesCount" class="hidden absolute top-1 right-5 px-1 rounded-full bg-amber-500 text-[#080f1d] text-[9px] font-extrabold">0</span>
+    </button>
+  </nav>
+
+  <!-- TOAST -->
+  <div id="toast" class="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-slate-700 text-xs text-white shadow-xl opacity-0 transition-opacity duration-200"></div>
+
+  <script>
+    // Telegram WebApp integration (safe fallback in regular browser)
+    const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+    if (tg) {
+      try {
+        tg.ready();
+        tg.expand();
+      } catch (e) {}
+    }
+    function haptic(type = "light") {
+      try { tg?.HapticFeedback?.impactOccurred?.(type); } catch (e) {}
+    }
+
+    const BYBIT_INTERVAL = { "1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "4h": "240" };
+    const TF_PROFILE = {
+      "1m":  { label: "Ультра-скальп", sl: 1.0,  tp1: 1.2, tp2: 1.8, horizon: "3–15 мин" },
+      "5m":  { label: "Скальпинг",     sl: 1.05, tp1: 1.25,tp2: 1.9, horizon: "10–30 мин" },
+      "15m": { label: "Быстрая сделка",sl: 1.15, tp1: 1.3, tp2: 2.0, horizon: "15–60 мин" },
+      "30m": { label: "Короткий свинг",sl: 1.3,  tp1: 1.4, tp2: 2.2, horizon: "30–120 мин" },
+      "1h":  { label: "Внутридневная", sl: 1.45, tp1: 1.5, tp2: 2.4, horizon: "2–6 ч" },
+      "4h":  { label: "Свинг-сделка",  sl: 1.6,  tp1: 1.6, tp2: 2.6, horizon: "8–24 ч" },
+    };
+
+    const state = {
+      tf: "15m",
+      candles: [],
+      candles15: [],
+      candles30: [],
+      ticker: { price: 0, changePct: 0, vol24h: 0 },
+      indicators: { ema: true, bb: true, sr: true, magic: true, plan: true, vol: true, rsi: true, macd: false },
+      magicLines: null,
+      selectedIdx: -1,
+      dragDrawing: null,
+      tool: "cursor",
+      drawings: (() => { try { return JSON.parse(localStorage.getItem('bybit_chart_drawings_v2') || '[]'); } catch(e) { return []; } })(),
+      draftStart: null,
+      hover: null,
+      viewCount: 75,
+      rightOffset: 0,
+      isDragging: false,
+      dragStartX: 0,
+      dragStartOffset: 0,
+      sig15: null,
+      sig30: null,
+      sigActive: null,
+      signalLog: [],
+      lastLogKey: "",
+      pollTimer: null,
+      fastSignalTick: 0,
+      lastPriceDir: 0,
+      myPos: (() => { try { return JSON.parse(localStorage.getItem('bybit_my_pos') || 'null'); } catch(e) { return null; } })(),
+    };
+
+    const canvas = document.getElementById("chartCanvas");
+    const ctx = canvas.getContext("2d");
+    const wrap = document.getElementById("canvasWrap");
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.remove("opacity-0");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add("opacity-0"), 2200);
+    }
+
+    function fmtPrice(p) {
+      if (!Number.isFinite(p)) return "—";
+      if (Math.abs(p) >= 1000) return p.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return p.toFixed(2);
+    }
+    function fmtVol(v) {
+      if (!Number.isFinite(v)) return "—";
+      if (v >= 1e9) return (v / 1e9).toFixed(2) + "B";
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + "M";
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + "K";
+      return v.toFixed(1);
+    }
+    function fmtTime(ms, tf) {
+      const d = new Date(ms);
+      const dd = String(d.getDate()).padStart(2, "0");
+      const mm = String(d.getMonth() + 1).padStart(2, "0");
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mi = String(d.getMinutes()).padStart(2, "0");
+      return tf === "4h" ? `${dd}.${mm} ${hh}:00` : `${dd}.${mm} ${hh}:${mi}`;
+    }
+
+    // ---------- TECHNICAL INDICATORS ----------
+    function calcEMA(values, period) {
+      const out = new Array(values.length).fill(null);
+      if (!values.length) return out;
+      const k = 2 / (period + 1);
+      let prev = values[0];
+      out[0] = prev;
+      for (let i = 1; i < values.length; i++) {
+        prev = values[i] * k + prev * (1 - k);
+        out[i] = prev;
+      }
+      return out;
+    }
+
+    function calcSMA(values, period) {
+      const out = new Array(values.length).fill(null);
+      let sum = 0;
+      for (let i = 0; i < values.length; i++) {
+        sum += values[i];
+        if (i >= period) sum -= values[i - period];
+        if (i >= period - 1) out[i] = sum / period;
+      }
+      return out;
+    }
+
+    function calcBollinger(closes, period = 20, mult = 2) {
+      const mid = calcSMA(closes, period);
+      const up = new Array(closes.length).fill(null);
+      const low = new Array(closes.length).fill(null);
+      for (let i = period - 1; i < closes.length; i++) {
+        let variance = 0;
+        for (let j = i - period + 1; j <= i; j++) {
+          const diff = closes[j] - mid[i];
+          variance += diff * diff;
+        }
+        const sd = Math.sqrt(variance / period);
+        up[i] = mid[i] + mult * sd;
+        low[i] = mid[i] - mult * sd;
+      }
+      return { low, mid, up };
+    }
+
+    function calcRSI(closes, period = 14) {
+      const out = new Array(closes.length).fill(50);
+      if (closes.length <= period) return out;
+      let gain = 0, loss = 0;
+      for (let i = 1; i <= period; i++) {
+        const diff = closes[i] - closes[i - 1];
+        if (diff >= 0) gain += diff; else loss -= diff;
+      }
+      let avgGain = gain / period;
+      let avgLoss = loss / period;
+      out[period] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+      for (let i = period + 1; i < closes.length; i++) {
+        const diff = closes[i] - closes[i - 1];
+        const g = diff > 0 ? diff : 0;
+        const l = diff < 0 ? -diff : 0;
+        avgGain = (avgGain * (period - 1) + g) / period;
+        avgLoss = (avgLoss * (period - 1) + l) / period;
+        out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+      }
+      return out;
+    }
+
+    function calcATR(candles, period = 14) {
+      const out = new Array(candles.length).fill(0);
+      if (candles.length < 2) return out;
+      const trs = [candles[0].h - candles[0].l];
+      for (let i = 1; i < candles.length; i++) {
+        const prevC = candles[i - 1].c;
+        trs.push(Math.max(
+          candles[i].h - candles[i].l,
+          Math.abs(candles[i].h - prevC),
+          Math.abs(candles[i].l - prevC)
+        ));
+      }
+      let sum = 0;
+      for (let i = 0; i < Math.min(period, trs.length); i++) sum += trs[i];
+      let atr = sum / Math.min(period, trs.length);
+      out[Math.min(period - 1, trs.length - 1)] = atr;
+      for (let i = period; i < trs.length; i++) {
+        atr = (atr * (period - 1) + trs[i]) / period;
+        out[i] = atr;
+      }
+      return out;
+    }
+
+    function calcMACD(closes, fast = 8, slow = 21, sig = 5) {
+      const ef = calcEMA(closes, fast);
+      const es = calcEMA(closes, slow);
+      const line = closes.map((_, i) => ef[i] - es[i]);
+      const signal = calcEMA(line, sig);
+      const hist = line.map((v, i) => v - signal[i]);
+      return { line, signal, hist };
+    }
+
+    function findLevels(candles, price) {
+      const look = candles.slice(Math.max(0, candles.length - 100));
+      const lows = [], highs = [];
+      for (let i = 2; i < look.length - 2; i++) {
+        let isLow = true, isHigh = true;
+        for (let k = -2; k <= 2; k++) {
+          if (look[i].l > look[i + k].l) isLow = false;
+          if (look[i].h < look[i + k].h) isHigh = false;
+        }
+        if (isLow) lows.push(look[i].l);
+        if (isHigh) highs.push(look[i].h);
+      }
+      const sups = lows.filter((v) => v < price * 0.9985);
+      const ress = highs.filter((v) => v > price * 1.0015);
+      const support = sups.length ? Math.max(...sups) : Math.min(...look.slice(-20).map((c) => c.l));
+      const resistance = ress.length ? Math.min(...ress) : Math.max(...look.slice(-20).map((c) => c.h));
+      return {
+        support: support < price ? support : null,
+        resistance: resistance > price ? resistance : null,
+      };
+    }
+
+    function analyzeCandles(candles, tf) {
+      if (!candles || candles.length < 55) return null;
+      const closes = candles.map((c) => c.c);
+      const vols = candles.map((c) => c.v);
+      const ema9 = calcEMA(closes, 9);
+      const ema21 = calcEMA(closes, 21);
+      const ema50 = calcEMA(closes, 50);
+      const bb = calcBollinger(closes, 20, 2);
+      const rsi = calcRSI(closes, 14);
+      const atr = calcATR(candles, 14);
+      const macd = calcMACD(closes, 8, 21, 5);
+      const volSma = calcSMA(vols, 20);
+
+      const idx = candles.length - 2;
+      const prev = candles.length - 3;
+      const bar = candles[idx];
+      const c = bar.c;
+      const e9 = ema9[idx], e21 = ema21[idx], e50 = ema50[idx];
+      const r = rsi[idx], pr = rsi[prev];
+      const a = atr[idx] || c * 0.004;
+      const mv = macd.line[idx], ms = macd.signal[idx], mh = macd.hist[idx], pmh = macd.hist[prev];
+      const pmv = macd.line[prev], pms = macd.signal[prev];
+      const vr = volSma[idx] ? bar.v / volSma[idx] : 1;
+      const price = candles[candles.length - 1].c;
+      const { support, resistance } = findLevels(candles.slice(0, -1), price);
+
+      const bull = [], bear = [];
+      let raw = 0;
+
+      // EMA 9/21 trend
+      const slope = ema9[idx - 3] ? ((e9 - ema9[idx - 3]) / ema9[idx - 3]) * 100 : 0;
+      if (c > e9 && e9 > e21) {
+        const p = slope > 0.02 && e21 >= e50 ? 24 : 16;
+        raw += p;
+        bull.push(`Быстрый тренд вверх: цена выше EMA9 (${fmtPrice(e9)}) и EMA21 (${fmtPrice(e21)}) (+${p})`);
+      } else if (c < e9 && e9 < e21) {
+        const p = slope < -0.02 && e21 <= e50 ? 24 : 16;
+        raw -= p;
+        bear.push(`Быстрый тренд вниз: цена ниже EMA9 (${fmtPrice(e9)}) и EMA21 (${fmtPrice(e21)}) (-${p})`);
+      } else if (c > e9) {
+        raw += 8;
+        bull.push(`Попытка отскока: цена пробила EMA9 (${fmtPrice(e9)}) (+8)`);
+      } else if (c < e9) {
+        raw -= 8;
+        bear.push(`Ослабление: цена ушла ниже EMA9 (${fmtPrice(e9)}) (-8)`);
+      }
+
+      // EMA 50 filter
+      if (c > e50 * 1.001) {
+        raw += 10;
+        bull.push(`Локальный фон бычий (выше EMA50 ${fmtPrice(e50)}) (+10)`);
+      } else if (c < e50 * 0.999) {
+        raw -= 10;
+        bear.push(`Локальный фон медвежий (ниже EMA50 ${fmtPrice(e50)}) (-10)`);
+      }
+
+      // RSI
+      if (r <= 30) {
+        raw += 14;
+        bull.push(`RSI=${r.toFixed(1)} — перепроданность, шанс отскока вверх (+14)`);
+      } else if (r >= 70) {
+        raw -= 14;
+        bear.push(`RSI=${r.toFixed(1)} — перекупленность, риск отката (-14)`);
+      } else if (r >= 52 && r >= pr) {
+        raw += 10;
+        bull.push(`RSI=${r.toFixed(1)} ускоряется вверх выше 50 (+10)`);
+      } else if (r <= 48 && r <= pr) {
+        raw -= 10;
+        bear.push(`RSI=${r.toFixed(1)} снижается ниже 50 (-10)`);
+      }
+
+      // Fast MACD
+      if (pmv <= pms && mv > ms) {
+        raw += 16;
+        bull.push(`Свежее бычье пересечение MACD(8,21,5) (+16)`);
+      } else if (pmv >= pms && mv < ms) {
+        raw -= 16;
+        bear.push(`Свежее медвежье пересечение MACD(8,21,5) (-16)`);
+      } else if (mv > ms && mh > pmh) {
+        raw += 10;
+        bull.push(`MACD растёт, гистограмма расширяется вверх (+10)`);
+      } else if (mv < ms && mh < pmh) {
+        raw -= 10;
+        bear.push(`MACD снижается, гистограмма усиливается вниз (-10)`);
+      }
+
+      // Pin bar
+      const rng = bar.h - bar.l;
+      if (rng > 0) {
+        const body = Math.abs(bar.c - bar.o);
+        const uw = bar.h - Math.max(bar.o, bar.c);
+        const lw = Math.min(bar.o, bar.c) - bar.l;
+        if (lw >= rng * 0.55 && lw >= body * 1.8 && uw <= rng * 0.2) {
+          raw += 10;
+          bull.push(`Нижний пин-бар — выкуп пролива снизу (+10)`);
+        } else if (uw >= rng * 0.55 && uw >= body * 1.8 && lw <= rng * 0.2) {
+          raw -= 10;
+          bear.push(`Верхний пин-бар — отказ от роста на хаях (-10)`);
+        }
+      }
+
+      // Bollinger
+      if (bb.up[idx] && bb.low[idx]) {
+        const pctB = (c - bb.low[idx]) / (bb.up[idx] - bb.low[idx] || 1);
+        if (pctB <= 0.1) { raw += 9; bull.push(`У нижней границы Bollinger (%B=${pctB.toFixed(2)}) (+9)`); }
+        else if (pctB >= 0.9) { raw -= 9; bear.push(`У верхней границы Bollinger (%B=${pctB.toFixed(2)}) (-9)`); }
+      }
+
+      // Volume
+      if (vr >= 1.25) {
+        if (bar.c >= bar.o) { raw += 12; bull.push(`Всплеск объёма (${vr.toFixed(2)}×) подтверждает покупки (+12)`); }
+        else { raw -= 12; bear.push(`Всплеск объёма (${vr.toFixed(2)}×) подтверждает продажи (-12)`); }
+      }
+
+      // S/R proximity
+      const atrPct = (a / price) * 100;
+      if (support && ((price - support) / price) * 100 <= Math.max(0.45, atrPct * 0.6)) {
+        raw += 8;
+        bull.push(`Рядом поддержка ${fmtPrice(support)} (+8)`);
+      }
+      if (resistance && ((resistance - price) / price) * 100 <= Math.max(0.45, atrPct * 0.6)) {
+        raw -= 8;
+        bear.push(`Рядом сопротивление ${fmtPrice(resistance)} (-8)`);
+      }
+
+      const score = Math.max(-100, Math.min(100, (raw / 95) * 100));
+      let direction = "NEUTRAL";
+      let confidence = Math.max(35, Math.min(55, Math.round(50 - Math.abs(score) * 0.2)));
+      let reasonsFor = bull, reasonsAgainst = bear;
+      if (score >= 20) {
+        direction = "LONG";
+        confidence = Math.min(94, Math.round(54 + Math.abs(score) * 0.5));
+      } else if (score <= -20) {
+        direction = "SHORT";
+        confidence = Math.min(94, Math.round(54 + Math.abs(score) * 0.5));
+        reasonsFor = bear;
+        reasonsAgainst = bull;
+      }
+
+      const prof = TF_PROFILE[tf] || TF_PROFILE["15m"];
+      let plan = null;
+      if (direction !== "NEUTRAL") {
+        const band = a * 0.18;
+        let sl, tp1, tp2, risk;
+        if (direction === "LONG") {
+          sl = support && price - support >= 0.45 * a && price - support <= 1.8 * a ? support - 0.2 * a : price - prof.sl * a;
+          risk = Math.max(price - sl, a * 0.4);
+          sl = price - risk;
+          tp1 = price + prof.tp1 * risk;
+          tp2 = price + prof.tp2 * risk;
+        } else {
+          sl = resistance && resistance - price >= 0.45 * a && resistance - price <= 1.8 * a ? resistance + 0.2 * a : price + prof.sl * a;
+          risk = Math.max(sl - price, a * 0.4);
+          sl = price + risk;
+          tp1 = price - prof.tp1 * risk;
+          tp2 = price - prof.tp2 * risk;
+        }
+        plan = {
+          entryLow: price - band,
+          entryHigh: price + band,
+          sl, tp1, tp2,
+          riskPct: (risk / price) * 100,
+          rr1: Math.abs(tp1 - price) / risk,
+          rr2: Math.abs(tp2 - price) / risk,
+          horizon: prof.horizon,
+          style: prof.label,
+        };
+      }
+
+      return {
+        tf, price, direction, score, confidence,
+        style: prof.label,
+        support, resistance,
+        plan,
+        reasonsFor,
+        reasonsAgainst,
+        metrics: { rsi: r, atrPct, volRatio: vr, ema9: e9, ema21: e21, ema50: e50 },
+        series: { ema9, ema21, ema50, bb, rsi, macd, volSma },
+      };
+    }
+
+    // ---------- BYBIT LIVE FETCH ----------
+    async function fetchKlines(tf, limit = 180) {
+      const interval = BYBIT_INTERVAL[tf] || "15";
+      const url = `https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=${interval}&limit=${limit}`;
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      if (json.retCode !== 0 || !json.result?.list?.length) {
+        throw new Error(json.retMsg || "Пустой ответ Bybit");
+      }
+      return json.result.list.slice().reverse().map((k) => ({
+        t: Number(k[0]),
+        o: Number(k[1]),
+        h: Number(k[2]),
+        l: Number(k[3]),
+        c: Number(k[4]),
+        v: Number(k[5]),
+      }));
+    }
+
+    async function fetchTicker() {
+      const url = "https://api.bybit.com/v5/market/tickers?category=spot&symbol=BTCUSDT";
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const item = json?.result?.list?.[0];
+      if (!item) return null;
+      return {
+        price: Number(item.lastPrice),
+        changePct: Number(item.price24hPcnt) * 100,
+        vol24h: Number(item.turnover24h),
+      };
+    }
+
+
+    function saveDrawings() {
+      try { localStorage.setItem("bybit_chart_drawings_v2", JSON.stringify(state.drawings)); } catch(e) {}
+    }
+
+    async function fetchMagicLines() {
+      try {
+        const url = "https://api.bybit.com/v5/market/kline?category=spot&symbol=BTCUSDT&interval=D&limit=3";
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) return null;
+        const json = await res.json();
+        const list = json?.result?.list;
+        // list[0] = сегодня (текущая незакрытая свеча), list[1] = вчера (закрытый день)
+        if (!list || list.length < 2) return null;
+        const prevDay = list[1];
+        return {
+          pdh: Number(prevDay[2]),
+          pdl: Number(prevDay[3]),
+          pdc: Number(prevDay[4]),
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function setLiveStatus(ok, text) {
+      const badge = document.getElementById("liveBadge");
+      const label = document.getElementById("liveText");
+      const dot = badge.querySelector(".live-dot");
+      label.textContent = text;
+      if (ok) {
+        badge.className = "inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30";
+        if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot";
+      } else {
+        badge.className = "inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30";
+        if (dot) dot.className = "w-1.5 h-1.5 rounded-full bg-rose-400";
+      }
+    }
+
+    function updateHeader() {
+      const pEl = document.getElementById("headerPrice");
+      const cEl = document.getElementById("headerChange");
+      const vEl = document.getElementById("headerVol");
+      pEl.textContent = `$${fmtPrice(state.ticker.price)}`;
+      if (state.lastPriceDir > 0) pEl.className = "font-bold text-emerald-400 text-sm";
+      else if (state.lastPriceDir < 0) pEl.className = "font-bold text-rose-400 text-sm";
+      else pEl.className = "font-bold text-white text-sm";
+
+      const ch = state.ticker.changePct;
+      cEl.textContent = `${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%`;
+      cEl.className = `text-[11px] font-semibold ${ch >= 0 ? "text-emerald-400" : "text-rose-400"}`;
+      vEl.textContent = `Объём 24ч: $${fmtVol(state.ticker.vol24h)}`;
+    }
+
+    function updateSignalsUI() {
+      const s15 = state.sig15;
+      const s30 = state.sig30;
+      const active = state.sigActive || s15 || s30;
+
+      const styleBadge = (el, dir) => {
+        if (!dir) { el.textContent = "—"; el.className = "text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400"; return; }
+        if (dir === "LONG") { el.textContent = "LONG ▲"; el.className = "text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300"; }
+        else if (dir === "SHORT") { el.textContent = "SHORT ▼"; el.className = "text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300"; }
+        else { el.textContent = "ЖДАТЬ"; el.className = "text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-700/70 text-slate-300"; }
+      };
+
+      if (s15) {
+        styleBadge(document.getElementById("mini15Dir"), s15.direction);
+        document.getElementById("mini15Conf").textContent = `${s15.confidence}%`;
+        document.getElementById("mini15Score").textContent = `балл ${s15.score >= 0 ? "+" : ""}${s15.score.toFixed(1)}`;
+      }
+      if (s30) {
+        styleBadge(document.getElementById("mini30Dir"), s30.direction);
+        document.getElementById("mini30Conf").textContent = `${s30.confidence}%`;
+        document.getElementById("mini30Score").textContent = `балл ${s30.score >= 0 ? "+" : ""}${s30.score.toFixed(1)}`;
+      }
+
+      const align = document.getElementById("alignBanner");
+      if (s15 && s30) {
+        if (s15.direction === s30.direction && s15.direction !== "NEUTRAL") {
+          const isL = s15.direction === "LONG";
+          align.className = `px-3 py-2 rounded-xl border text-xs font-medium ${isL ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200" : "border-rose-500/40 bg-rose-500/10 text-rose-200"}`;
+          align.textContent = `Совпадение на 15m и 30m: ${s15.direction} — сигнал усилен.`;
+        } else if (s15.direction !== "NEUTRAL" && s30.direction !== "NEUTRAL" && s15.direction !== s30.direction) {
+          align.className = "px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-200 text-xs font-medium";
+          align.textContent = "Конфликт 15m и 30m — лучше дождаться выравнивания импульса.";
+        } else {
+          align.className = "px-3 py-2 rounded-xl border border-[#1e2d4a] bg-[#111c33] text-slate-300 text-xs";
+          align.textContent = "Один из таймфреймов во флэте — ориентируйтесь на более высокий балл.";
+        }
+      }
+
+      if (!active) return;
+
+      const mobileDot = document.getElementById("mobileSigBadge");
+      mobileDot.className = `w-2 h-2 rounded-full ${active.direction === "LONG" ? "bg-emerald-400" : active.direction === "SHORT" ? "bg-rose-400" : "bg-slate-400"}`;
+
+      const title = document.getElementById("sigTitle");
+      const bar = document.getElementById("sigBar");
+      if (active.direction === "LONG") {
+        title.textContent = "🟢 LONG ▲ Вверх";
+        title.className = "text-sm font-extrabold text-emerald-400";
+        bar.className = "h-full bg-emerald-500 transition-all duration-300";
+      } else if (active.direction === "SHORT") {
+        title.textContent = "🔴 SHORT ▼ Вниз";
+        title.className = "text-sm font-extrabold text-rose-400";
+        bar.className = "h-full bg-rose-500 transition-all duration-300";
+      } else {
+        title.textContent = "⚪ ОЖИДАНИЕ / Флэт";
+        title.className = "text-sm font-extrabold text-slate-200";
+        bar.className = "h-full bg-slate-500 transition-all duration-300";
+      }
+      bar.style.width = `${Math.max(12, Math.min(100, active.confidence))}%`;
+      document.getElementById("sigSubtitle").textContent = `${active.style} • ТФ ${active.tf}`;
+      document.getElementById("sigConfBig").textContent = `${active.confidence}%`;
+      document.getElementById("sigScoreBig").textContent = `балл ${active.score >= 0 ? "+" : ""}${active.score.toFixed(1)}`;
+      document.getElementById("sigUpdatedAt").textContent = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+      const planBox = document.getElementById("tradePlanBox");
+      if (active.plan) {
+        planBox.classList.remove("opacity-50");
+        document.getElementById("planHorizon").textContent = active.plan.horizon;
+        document.getElementById("planEntry").textContent = `$${fmtPrice(active.plan.entryLow)} – $${fmtPrice(active.plan.entryHigh)}`;
+        document.getElementById("planSL").textContent = `$${fmtPrice(active.plan.sl)} (-${active.plan.riskPct.toFixed(2)}%)`;
+        document.getElementById("planTP1").textContent = `$${fmtPrice(active.plan.tp1)} (1:${active.plan.rr1.toFixed(1)})`;
+        document.getElementById("planTP2").textContent = `$${fmtPrice(active.plan.tp2)} (1:${active.plan.rr2.toFixed(1)})`;
+      } else {
+        planBox.classList.add("opacity-50");
+        document.getElementById("planHorizon").textContent = "ждём";
+        document.getElementById("planEntry").textContent = "Нет чёткого входа";
+        document.getElementById("planSL").textContent = "—";
+        document.getElementById("planTP1").textContent = "—";
+        document.getElementById("planTP2").textContent = "—";
+      }
+
+      document.getElementById("reasonsForTitle").textContent =
+        active.direction === "LONG" ? "Почему вероятно вверх:" :
+        active.direction === "SHORT" ? "Почему вероятно вниз:" : "Аргументы за рост:";
+
+      const forList = document.getElementById("reasonsForList");
+      forList.innerHTML = active.reasonsFor.length
+        ? active.reasonsFor.slice(0, 6).map((r) => `<li>${r}</li>`).join("")
+        : `<li>Выраженного перевеса нет.</li>`;
+
+      const agWrap = document.getElementById("reasonsAgainstWrap");
+      const agList = document.getElementById("reasonsAgainstList");
+      if (active.reasonsAgainst.length) {
+        agWrap.classList.remove("hidden");
+        agList.innerHTML = active.reasonsAgainst.slice(0, 4).map((r) => `<li>${r}</li>`).join("");
+      } else {
+        agWrap.classList.add("hidden");
+      }
+
+      document.getElementById("mRsi").textContent = active.metrics.rsi.toFixed(1);
+      document.getElementById("mAtr").textContent = `${active.metrics.atrPct.toFixed(2)}%`;
+      document.getElementById("mVol").textContent = `${active.metrics.volRatio.toFixed(2)}×`;
+
+      // Record in log if direction/tf changed meaningfully
+      const logKey = `${active.tf}:${active.direction}:${Math.floor(active.confidence / 5)}`;
+      if (logKey !== state.lastLogKey) {
+        state.lastLogKey = logKey;
+        const ts = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+        state.signalLog.unshift({
+          ts, tf: active.tf, dir: active.direction, conf: active.confidence, price: active.price,
+        });
+        state.signalLog = state.signalLog.slice(0, 6);
+        renderSignalLog();
+      }
+    }
+
+    function renderSignalLog() {
+      const box = document.getElementById("signalLog");
+      if (!state.signalLog.length) return;
+      box.innerHTML = state.signalLog.map((item) => {
+        const clr = item.dir === "LONG" ? "text-emerald-400" : item.dir === "SHORT" ? "text-rose-400" : "text-slate-300";
+        const icon = item.dir === "LONG" ? "▲" : item.dir === "SHORT" ? "▼" : "•";
+        return `<div class="flex items-center justify-between px-2 py-1 rounded bg-[#0b1325] tnum">
+          <span class="${clr} font-semibold">${icon} ${item.dir} (${item.tf})</span>
+          <span class="text-slate-200">${item.conf}%</span>
+          <span class="text-slate-400">$${fmtPrice(item.price)}</span>
+          <span class="text-slate-500 text-[10px]">${item.ts}</span>
+        </div>`;
+      }).join("");
+    }
+
+    async function loadAllData(showSpinner = false) {
+      if (showSpinner) document.getElementById("loadingOverlay").classList.remove("hidden");
+      try {
+        const prevPrice = state.ticker.price;
+        const [activeData, tick] = await Promise.all([
+          fetchKlines(state.tf, 180),
+          fetchTicker(),
+        ]);
+        state.candles = activeData;
+        if (tick) {
+          state.lastPriceDir = prevPrice ? Math.sign(tick.price - prevPrice) : 0;
+          state.ticker = tick;
+        } else if (activeData.length) {
+          state.ticker.price = activeData[activeData.length - 1].c;
+        }
+
+        // Keep 15m and 30m in sync for Signals Window
+        if (state.tf === "15m") state.candles15 = activeData;
+        if (state.tf === "30m") state.candles30 = activeData;
+
+        state.fastSignalTick++;
+        if (state.fastSignalTick === 1 || state.fastSignalTick % 3 === 0 || !state.candles15.length || !state.candles30.length) {
+          const [c15, c30] = await Promise.all([
+            state.tf === "15m" ? Promise.resolve(activeData) : fetchKlines("15m", 140),
+            state.tf === "30m" ? Promise.resolve(activeData) : fetchKlines("30m", 140),
+          ]);
+          state.candles15 = c15;
+          state.candles30 = c30;
+          if (!state.magicLines || state.fastSignalTick % 20 === 1) {
+            fetchMagicLines().then((ml) => { if (ml) { state.magicLines = ml; drawChart(); } });
+          }
+        }
+
+        state.sig15 = analyzeCandles(state.candles15, "15m");
+        state.sig30 = analyzeCandles(state.candles30, "30m");
+        state.sigActive = state.tf === "15m" ? state.sig15 : state.tf === "30m" ? state.sig30 : analyzeCandles(state.candles, state.tf);
+
+        document.getElementById("errorBanner").classList.add("hidden");
+        setLiveStatus(true, "Bybit LIVE");
+        updateHeader();
+        updateSignalsUI();
+        updateMyPositionUI();
+        drawChart();
+      } catch (err) {
+        setLiveStatus(false, "Нет связи");
+        document.getElementById("errorText").textContent = `Ошибка Bybit API: ${err.message || err}`;
+        document.getElementById("errorBanner").classList.remove("hidden");
+      } finally {
+        document.getElementById("loadingOverlay").classList.add("hidden");
+      }
+    }
+
+    // ---------- CANVAS CHART ENGINE ----------
+    let chartLayout = null;
+
+    function getVisibleSlice() {
+      const n = state.candles.length;
+      const count = Math.max(20, Math.min(n, state.viewCount));
+      const end = Math.max(count, n - Math.round(state.rightOffset));
+      const start = Math.max(0, end - count);
+      return { start, end, count: end - start };
+    }
+
+    function drawChart() {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const W = Math.max(300, Math.floor(rect.width));
+      const H = Math.max(320, Math.floor(rect.height));
+      if (canvas.width !== Math.floor(W * dpr) || canvas.height !== Math.floor(H * dpr)) {
+        canvas.width = Math.floor(W * dpr);
+        canvas.height = Math.floor(H * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Background
+      ctx.fillStyle = "#080f1d";
+      ctx.fillRect(0, 0, W, H);
+
+      if (!state.candles.length || !state.sigActive) return;
+
+      const { start, end, count } = getVisibleSlice();
+      const padL = 8, padR = 72, padT = 16, padB = 26;
+      const plotW = W - padL - padR;
+
+      const showVol = state.indicators.vol;
+      const showRsi = state.indicators.rsi;
+      const showMacd = state.indicators.macd;
+      const subCount = (showVol ? 1 : 0) + (showRsi ? 1 : 0) + (showMacd ? 1 : 0);
+      const totalH = H - padT - padB;
+      const subGap = 8;
+      const priceH = Math.max(170, totalH * (subCount === 0 ? 1 : subCount === 1 ? 0.78 : subCount === 2 ? 0.65 : 0.54));
+      let remH = totalH - priceH - subCount * subGap;
+      const volH = showVol ? (remH / subCount) : 0;
+      const rsiH = showRsi ? (remH / subCount) : 0;
+      const macdH = showMacd ? (remH / subCount) : 0;
+
+      const priceTop = padT;
+      const priceBot = priceTop + priceH;
+      let cursorY = priceBot + subGap;
+      const volTop = showVol ? cursorY : 0; if (showVol) cursorY += volH + subGap;
+      const rsiTop = showRsi ? cursorY : 0; if (showRsi) cursorY += rsiH + subGap;
+      const macdTop = showMacd ? cursorY : 0;
+
+      const slice = state.candles.slice(start, end);
+      const ser = state.sigActive.series;
+
+      // Price bounds
+      let minP = Infinity, maxP = -Infinity;
+      for (let i = 0; i < slice.length; i++) {
+        if (slice[i].l < minP) minP = slice[i].l;
+        if (slice[i].h > maxP) maxP = slice[i].h;
+        if (state.indicators.bb && ser.bb.up[start + i] !== null) {
+          if (ser.bb.low[start + i] < minP) minP = ser.bb.low[start + i];
+          if (ser.bb.up[start + i] > maxP) maxP = ser.bb.up[start + i];
+        }
+      }
+      if (state.indicators.plan && state.sigActive.plan) {
+        const pl = state.sigActive.plan;
+        minP = Math.min(minP, pl.sl, pl.tp2);
+        maxP = Math.max(maxP, pl.sl, pl.tp2);
+      }
+      if (state.indicators.magic && state.magicLines) {
+        const curRange = Math.max(maxP - minP, minP * 0.005);
+        [state.magicLines.pdh, state.magicLines.pdl].forEach((lv) => {
+          if (lv >= minP - curRange * 0.45 && lv <= maxP + curRange * 0.45) {
+            if (lv < minP) minP = lv;
+            if (lv > maxP) maxP = lv;
+          }
+        });
+      }
+      const pPad = (maxP - minP) * 0.08 || 1;
+      minP -= pPad; maxP += pPad;
+
+      const xForIdx = (globalIdx) => padL + ((globalIdx - start + 0.5) / count) * plotW;
+      const yForPrice = (p) => priceTop + ((maxP - p) / (maxP - minP)) * priceH;
+      const idxForX = (x) => Math.max(0, Math.min(state.candles.length - 1, Math.floor(start + ((x - padL) / plotW) * count)));
+      const priceForY = (y) => maxP - ((y - priceTop) / priceH) * (maxP - minP);
+
+      chartLayout = { padL, padR, padT, padB, plotW, priceTop, priceBot, priceH, start, end, count, minP, maxP, xForIdx, yForPrice, idxForX, priceForY };
+
+      // Grid lines & right price axis
+      ctx.strokeStyle = "#16233d";
+      ctx.lineWidth = 1;
+      ctx.font = "11px Inter, sans-serif";
+      ctx.fillStyle = "#64748b";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      const gridRows = 5;
+      for (let g = 0; g <= gridRows; g++) {
+        const y = priceTop + (priceH / gridRows) * g;
+        const p = maxP - ((maxP - minP) / gridRows) * g;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.fillText(fmtPrice(p), W - padR + 6, y);
+      }
+
+      // Clip price plot
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padL, priceTop, plotW, priceH);
+      ctx.clip();
+
+      // Bollinger Bands
+      if (state.indicators.bb) {
+        ctx.beginPath();
+        let started = false;
+        for (let i = start; i < end; i++) {
+          const v = ser.bb.up[i];
+          if (v === null) continue;
+          if (!started) { ctx.moveTo(xForIdx(i), yForPrice(v)); started = true; }
+          else ctx.lineTo(xForIdx(i), yForPrice(v));
+        }
+        for (let i = end - 1; i >= start; i--) {
+          const v = ser.bb.low[i];
+          if (v === null) continue;
+          ctx.lineTo(xForIdx(i), yForPrice(v));
+        }
+        ctx.closePath();
+        ctx.fillStyle = "rgba(56, 189, 248, 0.06)";
+        ctx.fill();
+
+        const strokeLine = (arr, color, dash = []) => {
+          ctx.save();
+          ctx.setLineDash(dash);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          let ok = false;
+          for (let i = start; i < end; i++) {
+            if (arr[i] === null) continue;
+            if (!ok) { ctx.moveTo(xForIdx(i), yForPrice(arr[i])); ok = true; }
+            else ctx.lineTo(xForIdx(i), yForPrice(arr[i]));
+          }
+          ctx.stroke();
+          ctx.restore();
+        };
+        strokeLine(ser.bb.up, "rgba(56,189,248,0.45)", [4, 4]);
+        strokeLine(ser.bb.low, "rgba(56,189,248,0.45)", [4, 4]);
+      }
+
+      // Support / Resistance
+      if (state.indicators.sr) {
+        if (state.sigActive.support) {
+          const y = yForPrice(state.sigActive.support);
+          ctx.save();
+          ctx.setLineDash([3, 4]);
+          ctx.strokeStyle = "rgba(52,211,153,0.7)";
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = "#34d399";
+          ctx.font = "10px Inter, sans-serif";
+          ctx.fillText(`Подд. ${fmtPrice(state.sigActive.support)}`, padL + 6, y - 8);
+        }
+        if (state.sigActive.resistance) {
+          const y = yForPrice(state.sigActive.resistance);
+          ctx.save();
+          ctx.setLineDash([3, 4]);
+          ctx.strokeStyle = "rgba(248,113,113,0.7)";
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = "#f87171";
+          ctx.font = "10px Inter, sans-serif";
+          ctx.fillText(`Сопр. ${fmtPrice(state.sigActive.resistance)}`, padL + 6, y + 10);
+        }
+      }
+
+
+      // Magic Lines (PDH / PDL / PDC)
+      if (state.indicators.magic && state.magicLines) {
+        const ml = state.magicLines;
+        const mItems = [
+          { p: ml.pdh, color: "#e879f9", label: `✦ PDH ${fmtPrice(ml.pdh)}`, dash: [7, 4], lw: 1.5 },
+          { p: ml.pdl, color: "#2dd4bf", label: `✦ PDL ${fmtPrice(ml.pdl)}`, dash: [7, 4], lw: 1.5 },
+          { p: ml.pdc, color: "#818cf8", label: `✦ PDC ${fmtPrice(ml.pdc)}`, dash: [2, 4], lw: 1.0 },
+        ];
+        mItems.forEach((m) => {
+          const y = yForPrice(m.p);
+          if (y < priceTop - 10 || y > priceBot + 10) return;
+          ctx.save();
+          ctx.setLineDash(m.dash);
+          ctx.strokeStyle = m.color;
+          ctx.lineWidth = m.lw;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+          ctx.restore();
+          ctx.font = "bold 10px Inter, sans-serif";
+          const tw = ctx.measureText(m.label).width;
+          ctx.fillStyle = "rgba(11,19,37,0.92)";
+          ctx.strokeStyle = m.color;
+          ctx.lineWidth = 0.9;
+          ctx.fillRect(padL + 6, y - 8, tw + 8, 16);
+          ctx.strokeRect(padL + 6, y - 8, tw + 8, 16);
+          ctx.fillStyle = m.color;
+          ctx.textAlign = "left";
+          ctx.fillText(m.label, padL + 10, y + 0.5);
+        });
+      }
+
+      // Trade Plan SL / TP
+      if (state.indicators.plan && state.sigActive.plan) {
+        const pl = state.sigActive.plan;
+        const lines = [
+          { y: yForPrice(pl.sl), c: "#ef4444", txt: `SL ${fmtPrice(pl.sl)}` },
+          { y: yForPrice(pl.tp1), c: "#22c55e", txt: `TP1 ${fmtPrice(pl.tp1)}` },
+          { y: yForPrice(pl.tp2), c: "#10b981", txt: `TP2 ${fmtPrice(pl.tp2)}` },
+        ];
+        lines.forEach((l) => {
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = l.c;
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(padL, l.y); ctx.lineTo(W - padR, l.y); ctx.stroke();
+          ctx.restore();
+          ctx.font = "bold 10px Inter, sans-serif";
+          const tw = ctx.measureText(l.txt).width;
+          ctx.fillStyle = "#0b1325";
+          ctx.strokeStyle = l.c;
+          ctx.lineWidth = 1;
+          ctx.fillRect(W - padR - tw - 12, l.y - 8, tw + 8, 16);
+          ctx.strokeRect(W - padR - tw - 12, l.y - 8, tw + 8, 16);
+          ctx.fillStyle = l.c;
+          ctx.textAlign = "left";
+          ctx.fillText(l.txt, W - padR - tw - 8, l.y + 0.5);
+        });
+      }
+
+
+      // User open position entry line
+      if (state.myPos && state.myPos.entry > 0) {
+        const ey = yForPrice(state.myPos.entry);
+        const ec = state.myPos.side === "LONG" ? "#facc15" : "#fb923c";
+        ctx.save();
+        ctx.setLineDash([5, 3]);
+        ctx.strokeStyle = ec;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(padL, ey); ctx.lineTo(W - padR, ey); ctx.stroke();
+        ctx.restore();
+        const etxt = `Вход ${state.myPos.side} ${fmtPrice(state.myPos.entry)}`;
+        ctx.font = "bold 10px Inter, sans-serif";
+        const tw = ctx.measureText(etxt).width;
+        ctx.fillStyle = "#0b1325";
+        ctx.strokeStyle = ec;
+        ctx.lineWidth = 1;
+        ctx.fillRect(padL + 6, ey - 8, tw + 8, 16);
+        ctx.strokeRect(padL + 6, ey - 8, tw + 8, 16);
+        ctx.fillStyle = ec;
+        ctx.textAlign = "left";
+        ctx.fillText(etxt, padL + 10, ey + 0.5);
+      }
+
+      // Candles
+      const step = plotW / count;
+      const bodyW = Math.max(2, Math.min(12, step * 0.68));
+      for (let i = start; i < end; i++) {
+        const c = state.candles[i];
+        const x = xForIdx(i);
+        const up = c.c >= c.o;
+        const color = up ? "#22c55e" : "#ef4444";
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, yForPrice(c.h));
+        ctx.lineTo(x, yForPrice(c.l));
+        ctx.stroke();
+        const top = yForPrice(Math.max(c.o, c.c));
+        const bot = yForPrice(Math.min(c.o, c.c));
+        ctx.fillStyle = color;
+        ctx.fillRect(x - bodyW / 2, top, bodyW, Math.max(1.5, bot - top));
+      }
+
+      // EMAs
+      if (state.indicators.ema) {
+        const drawEma = (arr, color) => {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          for (let i = start; i < end; i++) {
+            const x = xForIdx(i), y = yForPrice(arr[i]);
+            if (i === start) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        };
+        drawEma(ser.ema9, "#38bdf8");
+        drawEma(ser.ema21, "#f59e0b");
+        drawEma(ser.ema50, "#a78bfa");
+      }
+
+      // User Drawings (movable + editable handles + Fibonacci)
+      const FIB_LEVELS = [
+        { r: 0,     c: "#94a3b8" },
+        { r: 0.236, c: "#38bdf8" },
+        { r: 0.382, c: "#22d3ee" },
+        { r: 0.5,   c: "#facc15" },
+        { r: 0.618, c: "#f59e0b" },
+        { r: 0.786, c: "#fb7185" },
+        { r: 1,     c: "#94a3b8" },
+      ];
+      const drawHandle = (hx, hy, active) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(hx, hy, active ? 6.5 : 5, 0, Math.PI * 2);
+        ctx.fillStyle = active ? "#fde047" : "#0b1325";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#fde047";
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      state.drawings.forEach((d, idx) => {
+        const isSel = idx === state.selectedIdx;
+        if (d.type === "hline") {
+          const y = yForPrice(d.price);
+          ctx.save();
+          ctx.strokeStyle = isSel ? "#fde047" : "#facc15";
+          ctx.lineWidth = isSel ? 2.2 : 1.5;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = isSel ? "#fde047" : "#facc15";
+          ctx.font = "bold 10px Inter, sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(fmtPrice(d.price), padL + 8, y - 8);
+          if (isSel) {
+            drawHandle(padL + plotW * 0.25, y, true);
+            drawHandle(padL + plotW * 0.75, y, true);
+          }
+        } else if (d.type === "trend") {
+          const x1 = xForIdx(d.i1), y1 = yForPrice(d.p1);
+          const x2 = xForIdx(d.i2), y2 = yForPrice(d.p2);
+          ctx.save();
+          ctx.strokeStyle = isSel ? "#fde047" : "#f59e0b";
+          ctx.lineWidth = isSel ? 2.4 : 1.8;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.restore();
+          if (isSel) { drawHandle(x1, y1, true); drawHandle(x2, y2, true); }
+        } else if (d.type === "ruler") {
+          const x1 = xForIdx(d.i1), y1 = yForPrice(d.p1);
+          const x2 = xForIdx(d.i2), y2 = yForPrice(d.p2);
+          const diff = d.p2 - d.p1;
+          const pct = (diff / (d.p1 || 1)) * 100;
+          const bars = Math.abs(d.i2 - d.i1);
+          ctx.fillStyle = diff >= 0 ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)";
+          ctx.strokeStyle = isSel ? "#fde047" : (diff >= 0 ? "#22c55e" : "#ef4444");
+          ctx.lineWidth = isSel ? 1.8 : 1;
+          ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+          const lbl = `${diff >= 0 ? "+" : ""}${pct.toFixed(2)}% (${bars} св.)`;
+          ctx.font = "bold 11px Inter, sans-serif";
+          ctx.fillStyle = diff >= 0 ? "#4ade80" : "#f87171";
+          ctx.textAlign = "left";
+          ctx.fillText(lbl, Math.min(x1, x2) + 6, (y1 + y2) / 2);
+          if (isSel) { drawHandle(x1, y1, true); drawHandle(x2, y2, true); }
+        } else if (d.type === "fib") {
+          const x1 = xForIdx(d.i1), y1 = yForPrice(d.p1);
+          const x2 = xForIdx(d.i2), y2 = yForPrice(d.p2);
+          const lx = Math.min(x1, x2), rx = Math.max(W - padR, Math.max(x1, x2));
+          // Golden pocket shading 0.5 - 0.618
+          const p05 = d.p1 + (d.p2 - d.p1) * 0.5;
+          const p618 = d.p1 + (d.p2 - d.p1) * 0.618;
+          ctx.fillStyle = "rgba(245,158,11,0.10)";
+          ctx.fillRect(lx, Math.min(yForPrice(p05), yForPrice(p618)), rx - lx, Math.abs(yForPrice(p618) - yForPrice(p05)));
+          // Diagonal anchor line
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isSel ? "#fde047" : "rgba(250,204,21,0.55)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.restore();
+          FIB_LEVELS.forEach((lv) => {
+            const fp = d.p1 + (d.p2 - d.p1) * lv.r;
+            const fy = yForPrice(fp);
+            ctx.strokeStyle = lv.c;
+            ctx.lineWidth = (lv.r === 0.5 || lv.r === 0.618) ? 1.5 : 1.0;
+            ctx.beginPath(); ctx.moveTo(lx, fy); ctx.lineTo(rx, fy); ctx.stroke();
+            ctx.font = "bold 9.5px Inter, sans-serif";
+            ctx.fillStyle = lv.c;
+            ctx.textAlign = "left";
+            ctx.fillText(`${lv.r.toFixed(3).replace(/0+$/,'').replace(/\.$/,'')} (${fmtPrice(fp)})`, lx + 5, fy - 5);
+          });
+          drawHandle(x1, y1, isSel);
+          drawHandle(x2, y2, isSel);
+        }
+      });
+
+      // Live draft drawing preview
+      if (state.draftStart && state.hover) {
+        const x1 = xForIdx(state.draftStart.i), y1 = yForPrice(state.draftStart.p);
+        const x2 = xForIdx(state.hover.i), y2 = yForPrice(state.hover.p);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+
+      // Current Live Price tag on right axis
+      const liveP = state.candles[state.candles.length - 1].c;
+      const ly = Math.max(priceTop, Math.min(priceBot, yForPrice(liveP)));
+      ctx.save();
+      ctx.setLineDash([2, 3]);
+      ctx.strokeStyle = "rgba(56,189,248,0.65)";
+      ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = "#0ea5e9";
+      ctx.fillRect(W - padR + 2, ly - 9, padR - 4, 18);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px Inter, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(fmtPrice(liveP), W - padR + 5, ly + 0.5);
+
+      // Subplots
+      if (showVol) {
+        let maxV = 0;
+        for (let i = start; i < end; i++) if (state.candles[i].v > maxV) maxV = state.candles[i].v;
+        maxV = maxV || 1;
+        ctx.strokeStyle = "#16233d";
+        ctx.strokeRect(padL, volTop, plotW, volH);
+        ctx.fillStyle = "#64748b";
+        ctx.font = "10px Inter, sans-serif";
+        ctx.fillText("Объём", padL + 5, volTop + 10);
+        for (let i = start; i < end; i++) {
+          const c = state.candles[i];
+          const x = xForIdx(i);
+          const bh = (c.v / maxV) * (volH - 12);
+          ctx.fillStyle = c.c >= c.o ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)";
+          ctx.fillRect(x - bodyW / 2, volTop + volH - bh, bodyW, bh);
+        }
+      }
+
+      if (showRsi) {
+        ctx.strokeStyle = "#16233d";
+        ctx.strokeRect(padL, rsiTop, plotW, rsiH);
+        const yRsi = (v) => rsiTop + ((100 - v) / 100) * rsiH;
+        [70, 50, 30].forEach((lvl) => {
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = lvl === 70 ? "rgba(239,68,68,0.5)" : lvl === 30 ? "rgba(34,197,94,0.5)" : "rgba(100,116,139,0.4)";
+          ctx.beginPath(); ctx.moveTo(padL, yRsi(lvl)); ctx.lineTo(W - padR, yRsi(lvl)); ctx.stroke();
+          ctx.restore();
+          ctx.fillStyle = "#64748b";
+          ctx.font = "9.5px Inter, sans-serif";
+          ctx.fillText(String(lvl), W - padR + 6, yRsi(lvl));
+        });
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let i = start; i < end; i++) {
+          const x = xForIdx(i), y = yRsi(ser.rsi[i]);
+          if (i === start) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "10px Inter, sans-serif";
+        ctx.fillText(`RSI ${ser.rsi[end - 1].toFixed(1)}`, padL + 5, rsiTop + 10);
+      }
+
+      if (showMacd) {
+        ctx.strokeStyle = "#16233d";
+        ctx.strokeRect(padL, macdTop, plotW, macdH);
+        let maxAbs = 1e-6;
+        for (let i = start; i < end; i++) {
+          maxAbs = Math.max(maxAbs, Math.abs(ser.macd.line[i]), Math.abs(ser.macd.signal[i]), Math.abs(ser.macd.hist[i]));
+        }
+        const yM = (v) => macdTop + macdH / 2 - (v / maxAbs) * (macdH * 0.42);
+        const zeroY = yM(0);
+        for (let i = start; i < end; i++) {
+          const hVal = ser.macd.hist[i];
+          const x = xForIdx(i);
+          const y = yM(hVal);
+          ctx.fillStyle = hVal >= 0 ? "rgba(34,197,94,0.5)" : "rgba(239,68,68,0.5)";
+          ctx.fillRect(x - bodyW / 2, Math.min(y, zeroY), bodyW, Math.abs(y - zeroY));
+        }
+        const lineM = (arr, color) => {
+          ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.beginPath();
+          for (let i = start; i < end; i++) {
+            const x = xForIdx(i), y = yM(arr[i]);
+            if (i === start) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        };
+        lineM(ser.macd.line, "#38bdf8");
+        lineM(ser.macd.signal, "#f59e0b");
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "10px Inter, sans-serif";
+        ctx.fillText("MACD (8,21,5)", padL + 5, macdTop + 10);
+      }
+
+      // Time axis
+      ctx.fillStyle = "#64748b";
+      ctx.font = "10px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const timeTicks = Math.min(6, Math.max(3, Math.floor(plotW / 110)));
+      for (let t = 0; t < timeTicks; t++) {
+        const idx = Math.floor(start + (t / (timeTicks - 1)) * (count - 1));
+        const x = xForIdx(idx);
+        ctx.fillText(fmtTime(state.candles[idx].t, state.tf), x, H - padB + 8);
+      }
+
+      // Crosshair
+      if (state.hover && state.hover.x >= padL && state.hover.x <= W - padR && state.hover.y >= priceTop && state.hover.y <= H - padB) {
+        const cx = xForIdx(state.hover.i);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(148,163,184,0.45)";
+        ctx.beginPath(); ctx.moveTo(cx, priceTop); ctx.lineTo(cx, H - padB); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(padL, state.hover.y); ctx.lineTo(W - padR, state.hover.y); ctx.stroke();
+        ctx.restore();
+      }
+
+      // OHLC strip update
+      const targetBar = state.hover ? state.candles[state.hover.i] : state.candles[state.candles.length - 1];
+      if (targetBar) {
+        const clr = targetBar.c >= targetBar.o ? "text-emerald-400" : "text-rose-400";
+        document.getElementById("ohlcStrip").innerHTML = `
+          <span>O: <b class="${clr}">${fmtPrice(targetBar.o)}</b></span>
+          <span>H: <b class="${clr}">${fmtPrice(targetBar.h)}</b></span>
+          <span>L: <b class="${clr}">${fmtPrice(targetBar.l)}</b></span>
+          <span>C: <b class="${clr}">${fmtPrice(targetBar.c)}</b></span>
+          <span>Vol: <b class="text-slate-200">${fmtVol(targetBar.v)}</b></span>
+          <span id="drawHint" class="ml-auto text-amber-300 ${state.tool === "cursor" ? "hidden" : ""}">${
+            state.tool === "hline" ? "Нажмите на график, чтобы поставить уровень" :
+            state.tool === "trend" ? (state.draftStart ? "Нажмите вторую точку линии" : "Нажмите первую точку линии") :
+            state.tool === "ruler" ? (state.draftStart ? "Нажмите вторую точку для замера" : "Нажмите начало замера") :
+            state.tool === "fib" ? (state.draftStart ? "Нажмите вторую точку Фибоначчи" : "Нажмите первую точку Фибоначчи") : ""
+          }</span>
+        `;
+      }
+    }
+
+    // ---------- INTERACTIONS ----------
+    function pointerPos(ev) {
+      const r = canvas.getBoundingClientRect();
+      return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+    }
+
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    function hitTestDrawings(x, y) {
+      const tol = 14; // удобный радиус для пальцев на смартфоне
+      for (let idx = state.drawings.length - 1; idx >= 0; idx--) {
+        const d = state.drawings[idx];
+        if (d.type === "hline") {
+          const ly = chartLayout.yForPrice(d.price);
+          if (Math.abs(y - ly) <= tol) return { idx, part: "line" };
+        } else if (d.type === "trend" || d.type === "ruler" || d.type === "fib") {
+          const x1 = chartLayout.xForIdx(d.i1), y1 = chartLayout.yForPrice(d.p1);
+          const x2 = chartLayout.xForIdx(d.i2), y2 = chartLayout.yForPrice(d.p2);
+          if (Math.hypot(x - x1, y - y1) <= tol + 4) return { idx, part: "p1" };
+          if (Math.hypot(x - x2, y - y2) <= tol + 4) return { idx, part: "p2" };
+          if (distToSegment(x, y, x1, y1, x2, y2) <= tol) return { idx, part: "body" };
+          if (d.type === "fib") {
+            // Проверка клика по любому уровню Фибоначчи
+            const minX = Math.min(x1, x2);
+            if (x >= minX) {
+              for (const r of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+                const fy = chartLayout.yForPrice(d.p1 + (d.p2 - d.p1) * r);
+                if (Math.abs(y - fy) <= 8) return { idx, part: "body" };
+              }
+            }
+          }
+        }
+      }
+      return null;
+    }
+
+    function syncDeleteBtn() {
+      const btn = document.getElementById("deleteSelectedBtn");
+      if (btn) btn.classList.toggle("hidden", state.selectedIdx < 0 || state.selectedIdx >= state.drawings.length);
+    }
+
+    canvas.addEventListener("pointerdown", (ev) => {
+      if (!chartLayout) return;
+      const { x, y } = pointerPos(ev);
+      const i = chartLayout.idxForX(x);
+      const p = chartLayout.priceForY(y);
+
+      // 1. В режиме создания новой линии
+      if (state.tool === "hline") {
+        state.drawings.push({ type: "hline", price: p });
+        state.selectedIdx = state.drawings.length - 1;
+        saveDrawings(); syncDeleteBtn(); haptic("light");
+        showToast(`Уровень $${fmtPrice(p)} добавлен (можно двигать)`);
+        drawChart();
+        return;
+      }
+      if (state.tool === "trend" || state.tool === "ruler" || state.tool === "fib") {
+        if (!state.draftStart) {
+          state.draftStart = { i, p };
+        } else {
+          state.drawings.push({ type: state.tool, i1: state.draftStart.i, p1: state.draftStart.p, i2: i, p2: p });
+          state.selectedIdx = state.drawings.length - 1;
+          state.draftStart = null;
+          saveDrawings(); syncDeleteBtn(); haptic("light");
+          // Авто-возврат в курсор для удобного редактирования линий
+          state.tool = "cursor";
+          document.querySelectorAll("#toolGroup [data-tool]").forEach((b) => b.classList.toggle("active", b.dataset.tool === "cursor"));
+          showToast(state.drawings[state.selectedIdx].type === "fib" ? "Фибоначчи добавлено — тяните точки для правки" : "Линия добавлена — можно двигать");
+        }
+        drawChart();
+        return;
+      }
+
+      // 2. В режиме курсора — сначала проверяем захват существующей линии!
+      const hit = hitTestDrawings(x, y);
+      if (hit) {
+        state.selectedIdx = hit.idx;
+        const d = state.drawings[hit.idx];
+        state.dragDrawing = {
+          idx: hit.idx,
+          part: hit.part,
+          startI: i,
+          startP: p,
+          orig: JSON.parse(JSON.stringify(d)),
+        };
+        syncDeleteBtn();
+        haptic("light");
+        drawChart();
+        return;
+      }
+
+      // 3. Иначе снимаем выделение и панорамируем график
+      state.selectedIdx = -1;
+      syncDeleteBtn();
+      state.isDragging = true;
+      state.dragStartX = x;
+      state.dragStartOffset = state.rightOffset;
+      drawChart();
+    });
+
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!chartLayout) return;
+      const { x, y } = pointerPos(ev);
+      const i = chartLayout.idxForX(x);
+      const p = chartLayout.priceForY(y);
+      state.hover = { x, y, i, p };
+
+      if (state.dragDrawing) {
+        const dd = state.dragDrawing;
+        const d = state.drawings[dd.idx];
+        if (d) {
+          if (d.type === "hline") {
+            d.price = p;
+          } else if (dd.part === "p1") {
+            d.i1 = i; d.p1 = p;
+          } else if (dd.part === "p2") {
+            d.i2 = i; d.p2 = p;
+          } else if (dd.part === "body") {
+            const di = i - dd.startI;
+            const dp = p - dd.startP;
+            d.i1 = Math.max(0, Math.min(state.candles.length - 1, dd.orig.i1 + di));
+            d.i2 = Math.max(0, Math.min(state.candles.length - 1, dd.orig.i2 + di));
+            d.p1 = dd.orig.p1 + dp;
+            d.p2 = dd.orig.p2 + dp;
+          }
+          drawChart();
+        }
+        return;
+      }
+
+      if (state.isDragging && state.tool === "cursor") {
+        const dx = x - state.dragStartX;
+        const barPx = chartLayout.plotW / chartLayout.count;
+        const maxOff = Math.max(0, state.candles.length - 25);
+        state.rightOffset = Math.max(0, Math.min(maxOff, state.dragStartOffset + dx / barPx));
+      }
+      drawChart();
+    });
+
+    window.addEventListener("pointerup", () => {
+      if (state.dragDrawing) {
+        saveDrawings();
+        state.dragDrawing = null;
+      }
+      state.isDragging = false;
+    });
+    canvas.addEventListener("pointerleave", () => { state.hover = null; drawChart(); });
+
+    canvas.addEventListener("wheel", (ev) => {
+      ev.preventDefault();
+      const delta = ev.deltaY > 0 ? 10 : -10;
+      state.viewCount = Math.max(25, Math.min(180, state.viewCount + delta));
+      drawChart();
+    }, { passive: false });
+
+    // Timeframes
+    document.querySelectorAll("#tfGroup [data-tf]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.tf = btn.dataset.tf;
+        state.rightOffset = 0;
+        document.querySelectorAll("#tfGroup [data-tf]").forEach((b) => b.classList.toggle("active", b === btn));
+        haptic("light");
+        updateMyPositionUI();
+    applyPanelVisibility();
+    loadAllData(true);
+    if (bybitCreds) { document.getElementById('apiKeyInput').value = bybitCreds.key; document.getElementById('apiTestnetCheck').checked = !!bybitCreds.testnet; fetchUserBybitPositions(); }
+    setInterval(() => { if (bybitCreds) fetchUserBybitPositions(); }, 4500);
+      });
+    });
+
+    // Quick select 15m/30m from signals panel
+    document.querySelectorAll("[data-select-tf]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tf = btn.dataset.selectTf;
+        state.tf = tf;
+        state.rightOffset = 0;
+        document.querySelectorAll("#tfGroup [data-tf]").forEach((b) => b.classList.toggle("active", b.dataset.tf === tf));
+        haptic("light");
+        updateMyPositionUI();
+    applyPanelVisibility();
+    loadAllData(true);
+    if (bybitCreds) { document.getElementById('apiKeyInput').value = bybitCreds.key; document.getElementById('apiTestnetCheck').checked = !!bybitCreds.testnet; fetchUserBybitPositions(); }
+    setInterval(() => { if (bybitCreds) fetchUserBybitPositions(); }, 4500);
+      });
+    });
+
+    // Indicators
+    document.querySelectorAll("#indGroup [data-ind]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.ind;
+        state.indicators[key] = !state.indicators[key];
+        btn.classList.toggle("active", state.indicators[key]);
+        haptic("light");
+        drawChart();
+      });
+    });
+
+    // Drawing tools
+    document.querySelectorAll("#toolGroup [data-tool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.tool = btn.dataset.tool;
+        state.draftStart = null;
+        document.querySelectorAll("#toolGroup [data-tool]").forEach((b) => b.classList.toggle("active", b === btn));
+        haptic("light");
+        drawChart();
+      });
+    });
+
+    document.getElementById("deleteSelectedBtn")?.addEventListener("click", () => {
+      if (state.selectedIdx >= 0 && state.selectedIdx < state.drawings.length) {
+        state.drawings.splice(state.selectedIdx, 1);
+        state.selectedIdx = -1;
+        saveDrawings(); syncDeleteBtn(); showToast("Линия удалена"); drawChart();
+      }
+    });
+    window.addEventListener("keydown", (ev) => {
+      if ((ev.key === "Delete" || ev.key === "Backspace") && state.selectedIdx >= 0 && document.activeElement?.tagName !== "INPUT") {
+        state.drawings.splice(state.selectedIdx, 1);
+        state.selectedIdx = -1;
+        saveDrawings(); syncDeleteBtn(); showToast("Линия удалена"); drawChart();
+      }
+    });
+    document.getElementById("clearDrawingsBtn").addEventListener("click", () => {
+      state.drawings = [];
+      state.selectedIdx = -1;
+      state.draftStart = null;
+      saveDrawings(); syncDeleteBtn();
+      showToast("Рисунки очищены");
+      drawChart();
+    });
+
+    document.getElementById("togglePlanChartBtn").addEventListener("click", () => {
+      state.indicators.plan = !state.indicators.plan;
+      const indBtn = document.querySelector('#indGroup [data-ind="plan"]');
+      if (indBtn) indBtn.classList.toggle("active", state.indicators.plan);
+      showToast(state.indicators.plan ? "Уровни SL/TP показаны на графике" : "Уровни SL/TP скрыты");
+      drawChart();
+    });
+
+    document.getElementById("zoomInBtn").addEventListener("click", () => {
+      state.viewCount = Math.max(25, state.viewCount - 15);
+      drawChart();
+    });
+    document.getElementById("zoomOutBtn").addEventListener("click", () => {
+      state.viewCount = Math.min(180, state.viewCount + 15);
+      drawChart();
+    });
+    document.getElementById("resetViewBtn").addEventListener("click", () => {
+      state.viewCount = 75;
+      state.rightOffset = 0;
+      drawChart();
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", () => loadAllData(false));
+    document.getElementById("retryBtn").addEventListener("click", () => loadAllData(true));
+
+    // Mobile tabs
+    const tabChartBtn = document.getElementById("tabChartBtn");
+    const tabSignalsBtn = document.getElementById("tabSignalsBtn");
+    const chartPane = document.getElementById("chartPane");
+    const signalsPane = document.getElementById("signalsPane");
+
+    tabChartBtn.addEventListener("click", () => {
+      chartPane.classList.remove("hidden");
+      signalsPane.classList.add("hidden");
+      signalsPane.classList.remove("flex");
+      tabChartBtn.className = "px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-500/20 text-sky-300";
+      tabSignalsBtn.className = "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400 inline-flex items-center gap-1";
+      drawChart();
+    });
+    tabSignalsBtn.addEventListener("click", () => {
+      chartPane.classList.add("hidden");
+      signalsPane.classList.remove("hidden");
+      signalsPane.classList.add("flex");
+      tabSignalsBtn.className = "px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-500/20 text-sky-300 inline-flex items-center gap-1";
+      tabChartBtn.className = "px-2.5 py-1 rounded-md text-xs font-semibold text-slate-400";
+    });
+
+    window.addEventListener("resize", () => {
+      if (window.innerWidth >= 1024) {
+        chartPane.classList.remove("hidden");
+        signalsPane.classList.remove("hidden");
+        signalsPane.classList.add("flex");
+      }
+      drawChart();
+    });
+
+
+    function updateMyPositionUI() {
+      const sum = document.getElementById("posSummary");
+      const advBox = document.getElementById("posAdviceBox");
+      const advTitle = document.getElementById("posAdviceTitle");
+      const advText = document.getElementById("posAdviceText");
+      const pos = state.myPos;
+      if (!pos || !pos.entry || !pos.size) {
+        sum.innerHTML = 'Укажите вход и объём, чтобы видеть живой PnL и сигналы (докупить, фиксация, безубыток, разворот).';
+        advBox.classList.add("hidden");
+        return;
+      }
+      const price = state.ticker.price || (state.candles.length ? state.candles[state.candles.length - 1].c : pos.entry);
+      const isLong = pos.side === "LONG";
+      const rawMove = ((price - pos.entry) / pos.entry) * 100;
+      const move = isLong ? rawMove : -rawMove;
+      const pnlUsd = (isLong ? (price - pos.entry) : (pos.entry - price)) * pos.size;
+      const roi = move * (pos.lev || 1);
+      const pnlClr = pnlUsd >= 0 ? "text-emerald-400" : "text-rose-400";
+      sum.innerHTML = `<div class="flex justify-between tnum"><span><b class="${isLong ? 'text-emerald-400' : 'text-rose-400'}">${pos.side}</b> ${pos.lev || 1}× • ${pos.size} BTC</span><span class="${pnlClr} font-bold">${pnlUsd >= 0 ? '+' : ''}${pnlUsd.toFixed(2)} $</span></div>
+        <div class="flex justify-between text-slate-400 tnum mt-0.5"><span>Вход: $${fmtPrice(pos.entry)}</span><span class="${pnlClr}">ROI ${roi >= 0 ? '+' : ''}${roi.toFixed(1)}% (${move >= 0 ? '+' : ''}${move.toFixed(2)}%)</span></div>`;
+
+      const s15 = state.sig15, s30 = state.sig30;
+      if (!s15 || !s30) return;
+      const aligned = isLong ? "LONG" : "SHORT";
+      const opp = isLong ? "SHORT" : "LONG";
+      const rsi15 = s15.metrics.rsi;
+      const overext = (isLong && rsi15 >= 70) || (!isLong && rsi15 <= 30);
+      const dipZone = (isLong && rsi15 <= 38) || (!isLong && rsi15 >= 62);
+
+      let title = "⏸ ДЕРЖАТЬ ПОЗИЦИЮ", txt = "Явного повода для докупки или выхода нет — следите за уровнями.", bClr = "border-[#1e2d4a]";
+      if (s15.direction === opp && s30.direction === opp) {
+        title = "🚨 РИСК РАЗВОРОТА — сократить / закрыть";
+        txt = `И 15m (${s15.confidence}%), и 30m (${s30.confidence}%) развернулись в ${opp}.`;
+        bClr = "border-rose-500/50";
+      } else if (move >= 1.2 && (overext || s15.direction === opp)) {
+        title = "💰 ЧАСТИЧНО ЗАФИКСИРОВАТЬ";
+        txt = `Профит +${move.toFixed(2)}%, RSI(15m)=${rsi15.toFixed(1)}. Закройте 30–50% и стоп в безубыток ($${fmtPrice(pos.entry * (isLong ? 1.0015 : 0.9985))}).`;
+        bClr = "border-emerald-500/50";
+      } else if (move <= -0.6 && move >= -3.5 && (s15.direction === aligned || dipZone) && s30.direction !== opp) {
+        title = "➕ ВОЗМОЖНОСТЬ ДОКУПИТЬ (DCA)";
+        txt = `Просадка ${move.toFixed(2)}%, 30m не сломлен, RSI(15m)=${rsi15.toFixed(1)}. Можно добрать до 25–35% объёма со строгим стопом.`;
+        bClr = "border-amber-500/50";
+      } else if (move >= 0.6 && s15.direction === aligned && s30.direction === aligned && !overext) {
+        title = "🚀 ДОЛИТЬСЯ ПО ТРЕНДУ";
+        txt = `15m и 30m подтверждают ${aligned}, RSI=${rsi15.toFixed(1)}. Перенесите стоп в безубыток и рассмотрите пирамидинг.`;
+        bClr = "border-sky-500/50";
+      } else if (move >= 0.9) {
+        title = "🛡 СТОП В БЕЗУБЫТОК";
+        txt = `Движение +${move.toFixed(2)}%. Логично защитить сделку на $${fmtPrice(pos.entry * (isLong ? 1.0015 : 0.9985))}.`;
+        bClr = "border-sky-500/40";
+      }
+      advBox.className = `rounded-lg border ${bClr} bg-[#0b1325] p-2 text-[11px] space-y-1`;
+      advTitle.textContent = title;
+      advText.textContent = txt;
+    }
+
+    document.getElementById("togglePosFormBtn").addEventListener("click", () => {
+      const f = document.getElementById("posForm");
+      f.classList.toggle("hidden");
+      if (state.myPos) {
+        document.getElementById("posSide").value = state.myPos.side;
+        document.getElementById("posLev").value = state.myPos.lev || 10;
+        document.getElementById("posEntry").value = state.myPos.entry || "";
+        document.getElementById("posSize").value = state.myPos.size || "";
+      }
+    });
+    document.getElementById("posForm").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const entry = parseFloat(document.getElementById("posEntry").value);
+      const size = parseFloat(document.getElementById("posSize").value);
+      const lev = Math.max(1, parseFloat(document.getElementById("posLev").value) || 1);
+      const side = document.getElementById("posSide").value;
+      if (!entry || !size) { showToast("Введите цену входа и объём"); return; }
+      state.myPos = { side, entry, size, lev };
+      try { localStorage.setItem("bybit_my_pos", JSON.stringify(state.myPos)); } catch(e) {}
+      document.getElementById("posForm").classList.add("hidden");
+      showToast("Сделка сохранена");
+      updateMyPositionUI();
+      drawChart();
+    });
+    document.getElementById("clearPosBtn").addEventListener("click", () => {
+      state.myPos = null;
+      try { localStorage.removeItem("bybit_my_pos"); } catch(e) {}
+      document.getElementById("posForm").classList.add("hidden");
+      showToast("Сделка удалена");
+      updateMyPositionUI();
+      drawChart();
+    });
+
+
+    // ---------- MOBILE / DESKTOP VIEW SWITCHING ----------
+    let rightMode = "signals"; // "signals" | "trades"
+    let mobileMode = "chart";  // "chart" | "signals" | "trades"
+
+    function applyPanelVisibility() {
+      const isDesktop = window.innerWidth >= 1024;
+      const chartP = document.getElementById("chartPane");
+      const sigP = document.getElementById("signalsPane");
+      const sigBlocks = [
+        document.getElementById("dualCards"),
+        document.getElementById("alignBanner"),
+        document.getElementById("activeSignalCard"),
+        document.getElementById("signalLog")?.closest(".rounded-xl"),
+      ];
+      const apiSec = document.getElementById("bybitApiSection");
+      const manSec = document.getElementById("posForm")?.closest(".rounded-xl");
+
+      const showTrades = isDesktop ? (rightMode === "trades") : (mobileMode === "trades");
+      sigBlocks.forEach((el) => { if (el) el.classList.toggle("hidden", showTrades); });
+      if (apiSec) apiSec.classList.toggle("hidden", !showTrades);
+      if (manSec) manSec.classList.toggle("hidden", !showTrades);
+
+      if (isDesktop) {
+        chartP.classList.remove("hidden");
+        sigP.classList.remove("hidden");
+        sigP.classList.add("flex");
+      } else {
+        chartP.classList.toggle("hidden", mobileMode !== "chart");
+        sigP.classList.toggle("hidden", mobileMode === "chart");
+        sigP.classList.toggle("flex", mobileMode !== "chart");
+      }
+
+      // Desktop tab styles
+      const dSig = document.getElementById("deskTabSignals");
+      const dTr = document.getElementById("deskTabTrades");
+      if (dSig && dTr) {
+        dSig.className = rightMode === "signals"
+          ? "px-2 py-1 rounded-md text-[11px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40"
+          : "px-2 py-1 rounded-md text-[11px] font-bold text-slate-400 border border-transparent hover:text-slate-200";
+        dTr.className = rightMode === "trades"
+          ? "px-2 py-1 rounded-md text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40"
+          : "px-2 py-1 rounded-md text-[11px] font-bold text-slate-400 border border-transparent hover:text-slate-200";
+      }
+
+      // Mobile bottom nav styles
+      const nCh = document.getElementById("navChart");
+      const nSi = document.getElementById("navSignals");
+      const nTr = document.getElementById("navTrades");
+      if (nCh && nSi && nTr) {
+        nCh.className = `flex flex-col items-center justify-center py-2 text-[11px] ${mobileMode === "chart" ? "font-bold text-sky-300" : "font-semibold text-slate-400"}`;
+        nSi.className = `relative flex flex-col items-center justify-center py-2 text-[11px] ${mobileMode === "signals" ? "font-bold text-sky-300" : "font-semibold text-slate-400"}`;
+        nTr.className = `relative flex flex-col items-center justify-center py-2 text-[11px] ${mobileMode === "trades" ? "font-bold text-amber-300" : "font-semibold text-slate-400"}`;
+      }
+      if (mobileMode === "chart" || isDesktop) {
+        setTimeout(() => drawChart(), 20);
+      }
+    }
+
+    document.getElementById("deskTabSignals")?.addEventListener("click", () => { rightMode = "signals"; haptic("light"); applyPanelVisibility(); });
+    document.getElementById("deskTabTrades")?.addEventListener("click", () => { rightMode = "trades"; haptic("light"); applyPanelVisibility(); });
+    document.getElementById("navChart")?.addEventListener("click", () => { mobileMode = "chart"; haptic("light"); applyPanelVisibility(); });
+    document.getElementById("navSignals")?.addEventListener("click", () => { mobileMode = "signals"; haptic("light"); applyPanelVisibility(); });
+    document.getElementById("navTrades")?.addEventListener("click", () => { mobileMode = "trades"; haptic("light"); applyPanelVisibility(); });
+    window.addEventListener("resize", applyPanelVisibility);
+
+    // ---------- MULTI-USER BYBIT READ-ONLY API (WEB CRYPTO HMAC-SHA256) ----------
+    let bybitCreds = (() => {
+      try { return JSON.parse(localStorage.getItem("bybit_user_creds") || "null"); } catch(e) { return null; }
+    })();
+    let livePositions = [];
+
+    async function hmacSha256Hex(secret, message) {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey(
+        "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+      );
+      const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+      return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    async function fetchUserBybitPositions() {
+      const badge = document.getElementById("bybitConnBadge");
+      const discBtn = document.getElementById("apiDisconnectBtn");
+      const statusEl = document.getElementById("apiStatusMsg");
+      const listEl = document.getElementById("livePositionsList");
+      if (!bybitCreds || !bybitCreds.key || !bybitCreds.secret) {
+        badge.textContent = "Не подключён";
+        badge.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-400";
+        discBtn.classList.add("hidden");
+        listEl.innerHTML = "";
+        return;
+      }
+      discBtn.classList.remove("hidden");
+      const base = bybitCreds.testnet ? "https://api-testnet.bybit.com" : "https://api.bybit.com";
+      const qs = "category=linear&settleCoin=USDT";
+      const ts = String(Date.now());
+      const recv = "5000";
+      try {
+        const sign = await hmacSha256Hex(bybitCreds.secret, `${ts}${bybitCreds.key}${recv}${qs}`);
+        const res = await fetch(`${base}/v5/position/list?${qs}`, {
+          headers: {
+            "X-BAPI-API-KEY": bybitCreds.key,
+            "X-BAPI-SIGN": sign,
+            "X-BAPI-TIMESTAMP": ts,
+            "X-BAPI-RECV-WINDOW": recv,
+            "X-BAPI-SIGN-TYPE": "2",
+          },
+          cache: "no-store",
+        });
+        const data = await res.json();
+        if (data.retCode !== 0) throw new Error(data.retMsg || `Код ${data.retCode}`);
+        const items = (data.result?.list || []).filter((p) => Number(p.size) > 0);
+        livePositions = items.map((p) => {
+          const side = String(p.side).toUpperCase() === "BUY" ? "LONG" : "SHORT";
+          const entry = Number(p.avgPrice || 0);
+          const mark = Number(p.markPrice || entry);
+          const lev = Number(p.leverage || 1);
+          const size = Number(p.size || 0);
+          const upnl = Number(p.unrealisedPnl || 0);
+          const move = entry > 0 ? ((side === "LONG" ? mark - entry : entry - mark) / entry) * 100 : 0;
+          return { symbol: p.symbol, side, entry, mark, lev, size, upnl, move, roi: move * lev, liq: Number(p.liqPrice || 0) };
+        });
+
+        badge.textContent = `Подключён (${livePositions.length})`;
+        badge.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+        statusEl.classList.add("hidden");
+
+        // Update badge counts
+        ["deskTradesBadge", "navTradesCount"].forEach((id) => {
+          const b = document.getElementById(id);
+          if (b) {
+            b.textContent = String(livePositions.length);
+            b.classList.toggle("hidden", livePositions.length === 0);
+          }
+        });
+
+        if (!livePositions.length) {
+          listEl.innerHTML = '<div class="text-[11px] text-slate-400 p-2 rounded-lg bg-[#0b1325]">Аккаунт подключён, открытых фьючерсных позиций USDT сейчас нет.</div>';
+          return;
+        }
+        listEl.innerHTML = livePositions.map((p) => {
+          const pnlClr = p.upnl >= 0 ? "text-emerald-400" : "text-rose-400";
+          const sideClr = p.side === "LONG" ? "text-emerald-400" : "text-rose-400";
+          let adv = "⏸ Держать";
+          if (p.symbol === "BTCUSDT" && state.sig15 && state.sig30) {
+            const opp = p.side === "LONG" ? "SHORT" : "LONG";
+            const rsi = state.sig15.metrics.rsi;
+            if (state.sig15.direction === opp && state.sig30.direction === opp) adv = "🚨 Риск разворота — сократить";
+            else if (p.move >= 1.2 && ((p.side === "LONG" && rsi >= 70) || (p.side === "SHORT" && rsi <= 30))) adv = "💰 Частично зафиксировать";
+            else if (p.move <= -0.6 && p.move >= -3.5 && state.sig30.direction !== opp) adv = "➕ Возможность докупить";
+            else if (p.move >= 0.6 && state.sig15.direction === p.side && state.sig30.direction === p.side) adv = "🚀 Долиться по тренду";
+            else if (p.move >= 0.9) adv = "🛡 Стоп в безубыток";
+          }
+          return `<div class="rounded-lg border border-[#1e2d4a] bg-[#0b1325] p-2.5 text-[11px] space-y-1 tnum">
+            <div class="flex justify-between font-bold">
+              <span><span class="${sideClr}">${p.side}</span> ${p.symbol} ${p.lev}×</span>
+              <span class="${pnlClr}">${p.upnl >= 0 ? "+" : ""}${p.upnl.toFixed(2)} $</span>
+            </div>
+            <div class="flex justify-between text-slate-400">
+              <span>Вход $${fmtPrice(p.entry)} → $${fmtPrice(p.mark)}</span>
+              <span class="${pnlClr}">ROI ${p.roi >= 0 ? "+" : ""}${p.roi.toFixed(1)}%</span>
+            </div>
+            <div class="text-amber-200 font-semibold pt-0.5">${adv}</div>
+          </div>`;
+        }).join("");
+
+        // Sync first BTCUSDT position onto the chart automatically
+        const btcPos = livePositions.find((p) => p.symbol === "BTCUSDT");
+        if (btcPos) {
+          state.myPos = { side: btcPos.side, entry: btcPos.entry, size: btcPos.size, lev: btcPos.lev };
+          updateMyPositionUI();
+          drawChart();
+        }
+      } catch (err) {
+        badge.textContent = "Ошибка";
+        badge.className = "text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40";
+        statusEl.classList.remove("hidden");
+        statusEl.textContent = `Не удалось получить позиции напрямую в браузере (${err.message || err}). Используйте /connect в Telegram-боте или ручной трекер ниже.`;
+      }
+    }
+
+    document.getElementById("apiKeyForm")?.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const key = document.getElementById("apiKeyInput").value.trim();
+      const secret = document.getElementById("apiSecretInput").value.trim();
+      const testnet = document.getElementById("apiTestnetCheck").checked;
+      if (!key || !secret) { showToast("Введите API Key и Secret"); return; }
+      bybitCreds = { key, secret, testnet };
+      try { localStorage.setItem("bybit_user_creds", JSON.stringify(bybitCreds)); } catch(e) {}
+      document.getElementById("apiSecretInput").value = "";
+      haptic("light");
+      showToast("Проверяю Read-Only ключ Bybit…");
+      fetchUserBybitPositions();
+    });
+
+    document.getElementById("apiDisconnectBtn")?.addEventListener("click", () => {
+      bybitCreds = null;
+      livePositions = [];
+      try { localStorage.removeItem("bybit_user_creds"); } catch(e) {}
+      document.getElementById("apiKeyInput").value = "";
+      document.getElementById("apiSecretInput").value = "";
+      document.getElementById("apiStatusMsg").classList.add("hidden");
+      ["deskTradesBadge", "navTradesCount"].forEach((id) => {
+        const b = document.getElementById(id);
+        if (b) b.classList.add("hidden");
+      });
+      fetchUserBybitPositions();
+      showToast("Ключ Bybit удалён с устройства");
+    });
+
+    // Keep mobile signal dot synced
+    const _origUpdateSignalsUI = updateSignalsUI;
+    updateSignalsUI = function() {
+      _origUpdateSignalsUI();
+      const a = state.sigActive || state.sig15 || state.sig30;
+      const dot = document.getElementById("navSigDot");
+      if (dot && a) {
+        dot.className = `absolute top-1.5 right-6 w-2 h-2 rounded-full ${a.direction === "LONG" ? "bg-emerald-400" : a.direction === "SHORT" ? "bg-rose-400" : "bg-slate-400"}`;
+      }
+    };
+
+    // Init
+    updateMyPositionUI();
+    applyPanelVisibility();
+    loadAllData(true);
+    if (bybitCreds) { document.getElementById('apiKeyInput').value = bybitCreds.key; document.getElementById('apiTestnetCheck').checked = !!bybitCreds.testnet; fetchUserBybitPositions(); }
+    setInterval(() => { if (bybitCreds) fetchUserBybitPositions(); }, 4500);
+    state.pollTimer = setInterval(() => loadAllData(false), 3000);
+  </script>
+</body>
+</html>
